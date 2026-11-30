@@ -179,6 +179,7 @@ nonspecies
 reactions
 Catalyst.get_rxs
 Catalyst.get_networkproperties
+Catalyst.get_combinatoric_ratelaws
 nonreactions
 numspecies
 numparams
