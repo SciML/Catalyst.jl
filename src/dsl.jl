@@ -1174,7 +1174,7 @@ end
 # give one. Returns the entries to add to the default reaction metadata (none if the option isn't
 # used). A name (`@default_physical_scale ODE`) must be a physical scale's (like the bare entries
 # of reaction metadata, e.g. `[Jump]`); other expressions (e.g. `PhysicalScale.ODE`, or an
-# interpolated variable) are evaluated when the network is created.
+# interpolated variable) are evaluated, and checked, when the network is created.
 function read_default_physical_scale_option(options)
     haskey(options, :default_physical_scale) || return Expr[]
     (length(options[:default_physical_scale].args) != 3) &&
@@ -1183,9 +1183,16 @@ function read_default_physical_scale_option(options)
     if scale isa Symbol
         haskey(BARE_METADATA_ENTRIES, scale) ||
             error("Unrecognized physical scale in @default_physical_scale: $scale. It should be one of $(join(sort!(collect(keys(BARE_METADATA_ENTRIES))), ", ")).")
-        scale = BARE_METADATA_ENTRIES[scale].args[2]
+        return [:(:physical_scale => $(BARE_METADATA_ENTRIES[scale].args[2]))]
     end
-    return [:(:physical_scale => $scale)]
+    return [:(:physical_scale => $(check_default_physical_scale)($scale))]
+end
+
+# Checks the value of a `@default_physical_scale` expression (any value other than a
+# `PhysicalScale` would be silently ignored when the model is simulated).
+function check_default_physical_scale(scale)
+    scale isa PhysicalScale.T && return scale
+    throw(ArgumentError("@default_physical_scale must be given a physical scale (e.g. `ODE` or `PhysicalScale.ODE`), but got $(repr(scale)) of type $(typeof(scale))."))
 end
 
 # Reads the combinatorial ratelaw options, which determines if a combinatorial rate law should

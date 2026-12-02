@@ -598,15 +598,22 @@ let
     @test Catalyst.get_physical_scale(rx) == PhysicalScale.VariableRateJump
     @test isequal(Catalyst.getnoisescaling(rx), rn.η)
 
-    # Errors: an unknown bare entry or default scale, and two scales for one reaction.
-    @test_throws Exception @eval @reaction_network begin
+    # Errors: an unknown bare entry or default scale, two scales for one reaction, and a default
+    # scale that evaluates to something other than a physical scale.
+    @test_throws "Unrecognized reaction metadata entry: Leaping" @eval @reaction_network begin
         k, A --> B, [Leaping]
     end
-    @test_throws Exception @eval @reaction_network begin
+    @test_throws "Some reaction metadata fields were repeated" @eval @reaction_network begin
         k, A --> B, [Jump, ODE]
     end
-    @test_throws Exception @eval @reaction_network begin
+    @test_throws "Unrecognized physical scale in @default_physical_scale" @eval @reaction_network begin
         @default_physical_scale Leaping
         k, A --> B
+    end
+    for scale in (:ODE, "ODE")
+        @test_throws ArgumentError @reaction_network begin
+            @default_physical_scale $scale
+            k, A --> B
+        end
     end
 end
