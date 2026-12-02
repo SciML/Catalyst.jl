@@ -5,7 +5,8 @@
 # Fetch packages.
 using Catalyst, DynamicQuantities, DataInterpolations, Test
 using Catalyst: catalyst_get_unit, SYM_UNITLESS, validate_units, assert_valid_units, UnitValidationError
-using ModelingToolkitBase: get_iv, ConstantRateJump, VariableRateJump, MassActionJump
+using ModelingToolkitBase: get_iv
+using JumpProcesses: ConstantRateJump, VariableRateJump, MassActionJump
 
 ### Public API surface tests ###
 
