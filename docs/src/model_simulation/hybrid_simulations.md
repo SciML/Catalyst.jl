@@ -27,10 +27,11 @@ using Catalyst, JumpProcesses, OrdinaryDiffEq, Plots
 # When active, it produces protein X. Gene switching is simulated as a jump process;
 # protein dynamics are simulated as an ODE.
 rn = @reaction_network begin
-    kOn, Gi --> Ga, [physical_scale = PhysicalScale.Jump]
-    kOff, Ga --> Gi, [physical_scale = PhysicalScale.Jump]
-    p, Ga --> Ga + X, [physical_scale = PhysicalScale.ODE]
-    d, X --> 0, [physical_scale = PhysicalScale.ODE]
+    @default_physical_scale ODE
+    kOn, Gi --> Ga, [Jump]
+    kOff, Ga --> Gi, [Jump]
+    p, Ga --> Ga + X
+    d, X --> 0
 end
 
 # Create a HybridProblem and solve with an ODE solver.
@@ -63,6 +64,20 @@ rn = @reaction_network begin
     kOff, Ga --> Gi, [physical_scale = PhysicalScale.Jump]
     p, Ga --> Ga + X, [physical_scale = PhysicalScale.ODE]
     d, X --> 0, [physical_scale = PhysicalScale.ODE]
+end
+```
+As tagging every reaction like this is verbose, there are two shorthands. A scale's name can be
+given on its own as reaction metadata (`[Jump]` is the same as
+`[physical_scale = PhysicalScale.Jump]`, and can be combined with other metadata, e.g.
+`[ODE, description = "production"]`), and the `@default_physical_scale` option sets the scale of
+the reactions that don't give one. The model above can thus also be written as
+```@example hybrid_simulations_basic
+rn = @reaction_network begin
+    @default_physical_scale ODE
+    kOn, Gi --> Ga, [Jump]
+    kOff, Ga --> Gi, [Jump]
+    p, Ga --> Ga + X
+    d, X --> 0
 end
 ```
 Next, we simulate the model by constructing a `HybridProblem`. ODE/jump systems require both `OrdinaryDiffEq` and `JumpProcesses`, and are solved with an ODE solver (here `Tsit5`).

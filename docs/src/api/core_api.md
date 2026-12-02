@@ -92,6 +92,7 @@ of all options currently available.
 - [`compounds`](@ref chemistry_functionality_compounds): Allows the designation of compound species.
 - [`observables`](@ref dsl_advanced_options_observables): Allows the designation of compound observables.
 - [`default_noise_scaling`](@ref simulation_intro_SDEs_noise_saling): Enables the setting of a default noise scaling expression.
+- [`default_physical_scale`](@ref hybrid_simulations_basic): Sets the physical scale of the reactions that don't give one.
 - [`differentials`](@ref coupled_models_dsl): Allows the designation of differentials.
 - [`equations`](@ref coupled_models_dsl): Allows the creation of algebraic and/or differential equations.
 - [`continuous_events`](@ref events): Allows the creation of continuous events.

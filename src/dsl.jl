@@ -10,7 +10,8 @@ const pure_rate_arrows = Set{Symbol}([:(=>), :(<=), :⇐, :⟽, :⇒, :⟾, :⇔
 # Declares the keys used for various options.
 const option_keys = (
     :species, :parameters, :variables, :discretes, :ivs, :compounds, :observables,
-    :default_noise_scaling, :differentials, :equations, :continuous_events, :discrete_events,
+    :default_noise_scaling, :default_physical_scale, :differentials, :equations,
+    :continuous_events, :discrete_events,
     :tstops, :brownians, :poissonians, :combinatoric_ratelaws, :require_declaration, :unit_checks,
 )
 
@@ -231,6 +232,29 @@ function processmult(op, mult, stoich)
     end
 end
 
+# The bare (value-less) entries allowed in a reaction's metadata, each with the `key = value`
+# entry it stands for. These are the names of the physical scales (e.g. `[Jump]` for
+# `[physical_scale = PhysicalScale.Jump]`), read from `PhysicalScale`, so that a new scale needs no
+# change here. Other kinds of bare entries can be added to this table.
+function bare_metadata_entries()
+    return Dict(Symbol(scale) => Expr(:(=), :physical_scale, scale)
+    for scale in instances(PhysicalScale.T))
+end
+
+# Replaces the bare entries of a reaction's metadata expression (`[Jump, key = val]`) by the
+# `key = value` entries they stand for.
+function expand_bare_metadata(metadata_line::Expr)
+    any(arg -> arg isa Symbol, metadata_line.args) || return metadata_line
+    bare_entries = bare_metadata_entries()
+    args = map(metadata_line.args) do arg
+        arg isa Symbol || return arg
+        haskey(bare_entries, arg) ||
+            error("Unrecognized reaction metadata entry: $arg. Metadata entries should have the form `key = value`, or be the name of a physical scale ($(join(sort!(collect(keys(bare_entries))), ", "))), e.g. `[Jump]`.")
+        return bare_entries[arg]
+    end
+    return Expr(metadata_line.head, args...)
+end
+
 # Finds the metadata from a metadata expression (`[key=val, ...]`) and returns as a
 # `Vector{Pair{Symbol,ExprValues}}``.
 function extract_metadata(metadata_line::Expr)
@@ -321,6 +345,7 @@ function make_reaction_system(ex::Expr, name)
     discrete_events_expr = read_events_option!(options, discs_inferred, ps_inferred, discs_declared, :discrete_events)
     tstops_expr, ps_inferred = read_tstops_option(options, ps_inferred, all_syms; requiredec)
     default_reaction_metadata = read_default_noise_scaling_option(options)
+    append!(default_reaction_metadata.args, read_default_physical_scale_option(options))
     combinatoric_ratelaws = read_combinatoric_ratelaws_option(options)
     unit_checks = read_unit_checks_option(options)
 
@@ -474,15 +499,16 @@ function push_reactions!(
     # Loops through each reaction encoded by the reaction's different components.
     # Creates a `DSLReaction` representation and adds it to `reactions`.
     for i in 1:maxlen
+        # Bare entries (e.g. `[Jump]`) are replaced by the `key = value` entries they stand for.
         # If the `only_use_rate` metadata was not provided, this must be inferred from the arrow.
-        metadata_i = get_tup_arg(metadata, i)
+        metadata_i = expand_bare_metadata(get_tup_arg(metadata, i))
         if all(arg.args[1] != :only_use_rate for arg in metadata_i.args)
             push!(metadata_i.args, :(only_use_rate = $(in(arrow, pure_rate_arrows))))
         end
 
         # Checks that metadata fields are unique.
         if !allunique(arg.args[1] for arg in metadata_i.args)
-            error("Some reaction metadata fields where repeated: $(metadata_entries)")
+            error("Some reaction metadata fields where repeated: $(metadata_i)")
         end
 
         # Extracts substrates, products, and rates for the i'th reaction.
@@ -1135,10 +1161,8 @@ function add_tstop_syms!(new_ps, ex, all_syms)
     return nothing
 end
 
-# Returns the `default_reaction_metadata` output. Technically Catalyst's code could have been made
-# more generic to account for other default reaction metadata. Practically, this will likely
-# be the only relevant reaction metadata to have a default value via the DSL. If another becomes
-# relevant, the code can be rewritten to take this into account.
+# Returns the `default_reaction_metadata` output (to which `read_default_physical_scale_option`'s
+# entry is added).
 # Checks if the `@default_noise_scaling` option is used. If so, use it as the default value of
 # the `default_noise_scaling` reaction metadata, otherwise, returns an empty vector.
 function read_default_noise_scaling_option(options)
@@ -1148,6 +1172,25 @@ function read_default_noise_scaling_option(options)
         return :([:noise_scaling => $(options[:default_noise_scaling].args[3])])
     end
     return :([])
+end
+
+# Reads the `@default_physical_scale` option, the physical scale of the reactions that don't
+# give one. Returns the entries to add to the default reaction metadata (none if the option isn't
+# used). A name (`@default_physical_scale ODE`) must be a physical scale's (like the bare entries
+# of reaction metadata, e.g. `[Jump]`); other expressions (e.g. `PhysicalScale.ODE`, or an
+# interpolated variable) are evaluated when the network is created.
+function read_default_physical_scale_option(options)
+    haskey(options, :default_physical_scale) || return Expr[]
+    (length(options[:default_physical_scale].args) != 3) &&
+        error("@default_physical_scale should have a single physical scale as its input, e.g. `@default_physical_scale ODE`. Got: \"$(options[:default_physical_scale])\".")
+    scale = options[:default_physical_scale].args[3]
+    if scale isa Symbol
+        bare_entries = bare_metadata_entries()
+        haskey(bare_entries, scale) ||
+            error("Unrecognized physical scale in @default_physical_scale: $scale. It should be one of $(join(sort!(collect(keys(bare_entries))), ", ")).")
+        scale = bare_entries[scale].args[2]
+    end
+    return [:(:physical_scale => $scale)]
 end
 
 # Reads the combinatorial ratelaw options, which determines if a combinatorial rate law should
