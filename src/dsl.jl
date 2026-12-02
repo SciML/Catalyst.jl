@@ -504,12 +504,10 @@ function push_reactions!(
             push!(metadata_i.args, :(only_use_rate = $(in(arrow, pure_rate_arrows))))
         end
 
-        # Checks that no metadata field is given twice (a bare scale, e.g. `Jump`, counts as a
-        # `physical_scale` field).
-        fields_i = [arg.args[1] for arg in metadata_i.args]
-        repeated = unique(filter(field -> count(isequal(field), fields_i) > 1, fields_i))
-        isempty(repeated) ||
-            error("Reaction metadata field(s) given more than once ($(join(repeated, ", "))) in: $line")
+        # Checks that metadata fields are unique.
+        if !allunique(arg.args[1] for arg in metadata_i.args)
+            error("Some reaction metadata fields were repeated: $(metadata_i)")
+        end
 
         # Extracts substrates, products, and rates for the i'th reaction.
         subs_i, prods_i, rate_i = get_tup_arg.((subs, prods, rate), i)
