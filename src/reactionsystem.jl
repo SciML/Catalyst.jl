@@ -260,6 +260,22 @@ function scalarize_unknowns(unknowns)
     return unique!(us)
 end
 
+# Splits each equation for a whole array (e.g. `D(V) ~ -V` for an array variable `V`) into one
+# equation per element (each array's in column-major order), as `scalarize_unknowns` does for
+# array unknowns. Reactions and scalar equations are kept as given.
+function scalarize_equations(eqs)
+    out = CatalystEqType[]
+    for eq in eqs
+        if (eq isa Equation) &&
+                (symtype(unwrap(eq.lhs)) <: AbstractArray || symtype(unwrap(eq.rhs)) <: AbstractArray)
+            append!(out, vec(Symbolics.scalarize(eq)))
+        else
+            push!(out, eq)
+        end
+    end
+    return out
+end
+
 # Validates that tstop expressions only contain parameters and constants (no unknowns or
 # independent variable). Tstops must be computable before the solve starts, so they cannot
 # depend on dynamic state. A tstop is either a scalar (a period) or an array of time points;
@@ -576,9 +592,9 @@ function ReactionSystem(
     end
 
     # Handles reactions and equations. Sorts so that reactions are before equations in the equations vector.
-    eqs′ = CatalystEqType[eq for eq in eqs]
+    eqs′ = scalarize_equations(eqs)
     sort!(eqs′; by = eqsortby)
-    rxs = Reaction[rx for rx in eqs if rx isa Reaction]
+    rxs = Reaction[rx for rx in eqs′ if rx isa Reaction]
 
     # Additional error checks.
     if any(MT.isparameter, unknowns′)

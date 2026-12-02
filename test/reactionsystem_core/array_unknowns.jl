@@ -28,15 +28,25 @@ is_array_symbolic(x) = Symbolics.scalarize(Symbolics.unwrap(x)) isa AbstractArra
 @species A(t) X(t)[1:2] B(t)
 @variables V(t)[1:2] W(t)
 @parameters k1 k2 k3 d
-rxs = [Reaction(k1, [A], [X[1]]), Reaction(k2, [X[1]], [X[2]]), Reaction(k3, [X[2]], [B]),
-    Reaction(d, [B], nothing)]
+rxs = [
+    Reaction(k1, [A], [X[1]]), Reaction(k2, [X[1]], [X[2]]), Reaction(k3, [X[2]], [B]),
+    Reaction(d, [B], nothing),
+]
 eqs = [D(V[1]) ~ -V[1], D(V[2]) ~ -2V[2], D(W) ~ 1]
 devs = [[1.0] => [B ~ Pre(B) + 10]]
 cevs = [[W ~ 1.5] => [A ~ Pre(A) + 5]]
-rs_explicit = complete(ReactionSystem([rxs; eqs], t, [A, X, B, V, W], [k1, k2, k3, d];
-    discrete_events = devs, continuous_events = cevs, name = :rs))
-rs_inferred = complete(ReactionSystem([rxs; eqs], t; discrete_events = devs,
-    continuous_events = cevs, name = :rs))
+rs_explicit = complete(
+    ReactionSystem(
+        [rxs; eqs], t, [A, X, B, V, W], [k1, k2, k3, d];
+        discrete_events = devs, continuous_events = cevs, name = :rs
+    )
+)
+rs_inferred = complete(
+    ReactionSystem(
+        [rxs; eqs], t; discrete_events = devs,
+        continuous_events = cevs, name = :rs
+    )
+)
 rs_dsl = @reaction_network rs begin
     @species A(t) X(t)[1:2] B(t)
     @variables V(t)[1:2] W(t)
@@ -55,19 +65,26 @@ end
 
 @species X1(t) X2(t)
 @variables V1(t) V2(t)
-rs_ref = complete(ReactionSystem(
-    [Reaction(k1, [A], [X1]), Reaction(k2, [X1], [X2]), Reaction(k3, [X2], [B]),
-        Reaction(d, [B], nothing), D(V1) ~ -V1, D(V2) ~ -2V2, D(W) ~ 1], t,
-    [A, X1, X2, B, V1, V2, W], [k1, k2, k3, d];
-    discrete_events = [[1.0] => [B ~ Pre(B) + 10]],
-    continuous_events = [[W ~ 1.5] => [A ~ Pre(A) + 5]], name = :rs_ref))
+rs_ref = complete(
+    ReactionSystem(
+        [
+            Reaction(k1, [A], [X1]), Reaction(k2, [X1], [X2]), Reaction(k3, [X2], [B]),
+            Reaction(d, [B], nothing), D(V1) ~ -V1, D(V2) ~ -2V2, D(W) ~ 1,
+        ], t,
+        [A, X1, X2, B, V1, V2, W], [k1, k2, k3, d];
+        discrete_events = [[1.0] => [B ~ Pre(B) + 10]],
+        continuous_events = [[W ~ 1.5] => [A ~ Pre(A) + 5]], name = :rs_ref
+    )
+)
 to_ref = Dict(A => A, X[1] => X1, X[2] => X2, B => B, V[1] => V1, V[2] => V2, W => W)
 
 let
     ps = [k1 => 1.0, k2 => 2.0, k3 => 3.0, d => 0.5]
     u0_ref = [A => 4.0, X1 => 1.0, X2 => 2.0, B => 3.0, V1 => 1.0, V2 => 2.0, W => 0.0]
-    sol_ref = solve(ODEProblem(rs_ref, u0_ref, (0.0, 3.0), ps), Tsit5(); abstol = 1e-10,
-        reltol = 1e-10)
+    sol_ref = solve(
+        ODEProblem(rs_ref, u0_ref, (0.0, 3.0), ps), Tsit5(); abstol = 1.0e-10,
+        reltol = 1.0e-10
+    )
     # The explicit constructor keeps the given order, with the species first.
     @test isequal(unknowns(rs_explicit), [A, X[1], X[2], B, V[1], V[2], W])
     rs_interleaved = ReactionSystem([rxs; eqs], t, [V, A, W, X, B], [k1, k2, k3, d]; name = :rs)
@@ -86,7 +103,7 @@ let
         perm = [findfirst(isequal(to_ref[sp]), species(rs_ref)) for sp in species(rs)]
         @test netstoichmat(rs) == netstoichmat(rs_ref)[perm, :]
         u0 = [A => 4.0, X => [1.0, 2.0], B => 3.0, V => [1.0, 2.0], W => 0.0]
-        sol = solve(ODEProblem(rs, u0, (0.0, 3.0), ps), Tsit5(); abstol = 1e-10, reltol = 1e-10)
+        sol = solve(ODEProblem(rs, u0, (0.0, 3.0), ps), Tsit5(); abstol = 1.0e-10, reltol = 1.0e-10)
         for u in unknowns(rs)
             @test sol[u][end] ≈ sol_ref[to_ref[u]][end]
         end
@@ -94,23 +111,39 @@ let
     end
 end
 
-# Equations for whole arrays are not supported, and give an error whichever way the system is
-# built; one equation per element (here from `Symbolics.scalarize`) works.
+# Equations for whole arrays are split into one equation per element, whichever way the system
+# is built. ODE and steady-state conversions then work as for equations written per element.
 let
-    rx = Reaction(k1, nothing, [A])
-    @test_throws "for a whole array" ReactionSystem([rx, D(V) ~ -V], t; name = :rs)
-    @test_throws "for a whole array" ReactionSystem([rx, D(V) ~ -V], t, [A, V], [k1]; name = :rs)
-    @test_throws "for a whole array" @reaction_network begin
+    rx = Reaction(k1, [A], nothing)
+    rs_inferred = ReactionSystem([rx, D(V) ~ -V], t; name = :rs)
+    rs_explicit = ReactionSystem([rx, D(V) ~ -V], t, [A, V], [k1]; name = :rs)
+    rs_dsl = @reaction_network rs begin
         @variables V(t)[1:2]
         @equations D(V) ~ -V
-        k1, 0 --> A
+        k1, A --> 0
+    end
+    for rs in (complete(rs_inferred), complete(rs_explicit), rs_dsl)
+        @test !any(is_array_symbolic, unknowns(rs))
+        @test issetequal(unknowns(rs), [A, V[1], V[2]])
+        @test length(equations(rs)) == 3
+        u0 = [A => 1.0, V => [1.0, 2.0]]
+        sol = solve(ODEProblem(rs, u0, 1.0, [k1 => 1.0]), Tsit5(); abstol = 1.0e-10, reltol = 1.0e-10)
+        @test sol[rs.V][end] ≈ [exp(-1.0), 2exp(-1.0)]
+        @test sol[rs.A][end] ≈ exp(-1.0)
+        @test NonlinearProblem(rs, u0, [k1 => 1.0]) isa NonlinearProblem
     end
 
-    rs = complete(ReactionSystem([rx; Symbolics.scalarize(D(V) ~ -V); D(W) ~ 1], t;
-        discrete_events = [[1.0] => [W ~ Pre(W) + 10]], name = :rs))
+    rs = complete(
+        ReactionSystem(
+            [rx; Symbolics.scalarize(D(V) ~ -V); D(W) ~ 1], t;
+            discrete_events = [[1.0] => [W ~ Pre(W) + 10]], name = :rs
+        )
+    )
     @test issetequal(unknowns(rs), [A, V[1], V[2], W])
-    sol = solve(ODEProblem(rs, [A => 0.0, V => [1.0, 2.0], W => 0.0], (0.0, 2.0), [k1 => 1.0]),
-        Tsit5(); abstol = 1e-10, reltol = 1e-10)
+    sol = solve(
+        ODEProblem(rs, [A => 0.0, V => [1.0, 2.0], W => 0.0], (0.0, 2.0), [k1 => 1.0]),
+        Tsit5(); abstol = 1.0e-10, reltol = 1.0e-10
+    )
     @test sol[rs.V][end] ≈ [exp(-2.0), 2exp(-2.0)]
     @test sol[rs.W][end] ≈ 12.0
 end
@@ -155,8 +188,10 @@ let
     ]
     for rs in complete.(jnets), aggregator in aggregators
         @test !any(is_array_symbolic, unknowns(rs))
-        jprob = JumpProblem(rs, [X => [20, 1], A => 0, B => 0], (0.0, 20.0),
-            [k => 1.0, k0 => 0.0, kB => 5.0]; aggregator)
+        jprob = JumpProblem(
+            rs, [X => [20, 1], A => 0, B => 0], (0.0, 20.0),
+            [k => 1.0, k0 => 0.0, kB => 5.0]; aggregator
+        )
         nconsumed = 0
         for _ in 1:10
             sol = solve(jprob, SSAStepper(); rng)
@@ -177,8 +212,10 @@ let
     end
     @test !any(is_array_symbolic, unknowns(rs))
     for aggregator in aggregators
-        jprob = JumpProblem(rs, [:X => [20, 1], :A => 0], (0.0, 20.0), [:k => 1.0, :k0 => 0.0];
-            aggregator)
+        jprob = JumpProblem(
+            rs, [:X => [20, 1], :A => 0], (0.0, 20.0), [:k => 1.0, :k0 => 0.0];
+            aggregator
+        )
         nconsumed = 0
         for _ in 1:10
             sol = solve(jprob, SSAStepper(); rng)
@@ -196,8 +233,12 @@ end
 let
     @species Y(t)[1:3]
     @parameters p
-    rs = complete(ReactionSystem([Reaction(p, [Y[1]], [Y[2]]), Reaction(p, [Y[2]], [Y[3]])], t,
-        [Y], [p]; name = :rs))
+    rs = complete(
+        ReactionSystem(
+            [Reaction(p, [Y[1]], [Y[2]]), Reaction(p, [Y[2]], [Y[3]])], t,
+            [Y], [p]; name = :rs
+        )
+    )
     @test isequal(species(rs), [Y[1], Y[2], Y[3]])
     prob = ODEProblem(rs, [:Y => [1.0, 2.0, 3.0]], 1.0, [:p => 1.0])
     @test prob[rs.Y] == [1.0, 2.0, 3.0]
@@ -215,8 +256,10 @@ end
 let
     @parameters p
     @test isequal(unknowns(ReactionSystem([Reaction(p, [X[2]], nothing)], t; name = :rs)), [X[2]])
-    @test isequal(unknowns(ReactionSystem([Reaction(p, [X[2]], nothing)], t, [X], [p]; name = :rs)),
-        [X[1], X[2]])
+    @test isequal(
+        unknowns(ReactionSystem([Reaction(p, [X[2]], nothing)], t, [X], [p]; name = :rs)),
+        [X[1], X[2]]
+    )
 end
 
 # Matrices of species are scalarized in column-major order, and can be given and read as matrices.
@@ -235,7 +278,7 @@ let
         prob = ODEProblem(rs, [C => 0.0, M => [1.0 2.0; 3.0 4.0]], 1.0, [p => 1.0])
         @test prob[rs.M] == [1.0 2.0; 3.0 4.0]
         @test prob[rs.M[2, 1]] == 3.0
-        sol = solve(prob, Tsit5(); abstol = 1e-10, reltol = 1e-10)
+        sol = solve(prob, Tsit5(); abstol = 1.0e-10, reltol = 1.0e-10)
         @test sol[rs.C][end] ≈ 2.0 * (1 - exp(-1.0))
         @test sol[rs.M][end] ≈ [1.0 2exp(-1.0); 3.0 4.0]
     end
@@ -245,10 +288,14 @@ end
 let
     @variables U(t)[1:2] = [1.0, 2.0]
     @parameters p
-    rs = complete(ReactionSystem([Reaction(p, nothing, [A]), D(U[1]) ~ -U[1], D(U[2]) ~ -U[2]], t,
-        [A, U], [p]; name = :rs))
+    rs = complete(
+        ReactionSystem(
+            [Reaction(p, nothing, [A]), D(U[1]) ~ -U[1], D(U[2]) ~ -U[2]], t,
+            [A, U], [p]; name = :rs
+        )
+    )
     @test isequal(unknowns(rs), [A, U[1], U[2]])
-    sol = solve(ODEProblem(rs, [A => 0.0], 1.0, [p => 1.0]), Tsit5(); abstol = 1e-10, reltol = 1e-10)
+    sol = solve(ODEProblem(rs, [A => 0.0], 1.0, [p => 1.0]), Tsit5(); abstol = 1.0e-10, reltol = 1.0e-10)
     @test sol[rs.U][end] ≈ [exp(-1.0), 2exp(-1.0)]
 end
 
@@ -265,8 +312,10 @@ let
     hier = complete(compose(parent, [child]); flatten = false)
     @test !any(is_array_symbolic, unknowns(ode_model(hier)))
     @test issetequal(unknowns(ode_model(hier)), [hier.child.A, V[1], V[2]])
-    sol = solve(ODEProblem(rs, [V => [1.0, 2.0], rs.child.A => 0.0], 1.0, [rs.child.p => 1.0]),
-        Tsit5(); abstol = 1e-10, reltol = 1e-10)
+    sol = solve(
+        ODEProblem(rs, [V => [1.0, 2.0], rs.child.A => 0.0], 1.0, [rs.child.p => 1.0]),
+        Tsit5(); abstol = 1.0e-10, reltol = 1.0e-10
+    )
     @test sol[V][end] ≈ [exp(-1.0), 2exp(-2.0)]
 end
 
@@ -275,7 +324,7 @@ let
     @parameters p
     rs = complete(ReactionSystem([Reaction(p, [A], nothing)], t, [A, A], [p]; name = :rs))
     @test isequal(unknowns(rs), [A])
-    sol = solve(ODEProblem(rs, [A => 1.0], 1.0, [p => 1.0]), Tsit5(); abstol = 1e-10, reltol = 1e-10)
+    sol = solve(ODEProblem(rs, [A => 1.0], 1.0, [p => 1.0]), Tsit5(); abstol = 1.0e-10, reltol = 1.0e-10)
     @test sol[rs.A][end] ≈ exp(-1.0)
 end
 
@@ -294,8 +343,12 @@ let
     @species Q(t)[1:2] [isbcspecies = true]
     @parameters p
     @test Catalyst.isbc(Q[1]) && Catalyst.isbc(Q[2])
-    rs_explicit = complete(ReactionSystem([Reaction(p, [Q[1]], [Q[1], A]), Q[1] ~ 3, Q[2] ~ 4], t,
-        [Q, A], [p]; name = :rs))
+    rs_explicit = complete(
+        ReactionSystem(
+            [Reaction(p, [Q[1]], [Q[1], A]), Q[1] ~ 3, Q[2] ~ 4], t,
+            [Q, A], [p]; name = :rs
+        )
+    )
     rs_dsl = @reaction_network rs begin
         @species Q(t)[1:2] [isbcspecies = true] A(t)
         @equations begin
@@ -322,7 +375,9 @@ let
     end
     rs = complete(Catalyst.system_to_reactionsystem(ode_model(rn)))
     @test all(Catalyst.isbc, species(rs))
-    sol = solve(ODEProblem(rs, [:X => [1.0, 0.0]], 1.0, [:p => 1.0]), Tsit5(); abstol = 1e-10,
-        reltol = 1e-10)
+    sol = solve(
+        ODEProblem(rs, [:X => [1.0, 0.0]], 1.0, [:p => 1.0]), Tsit5(); abstol = 1.0e-10,
+        reltol = 1.0e-10
+    )
     @test sol[rs.X][end] ≈ [exp(-1.0), 1 - exp(-1.0)]
 end
