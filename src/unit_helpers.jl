@@ -29,7 +29,7 @@ struct UnitValidationIssue
     `:reaction_side_unit_mismatch`, `:comparison_unit_mismatch`,
     `:conditional_condition_unit_mismatch`,
     `:conditional_branch_unit_mismatch`, `:exponent_unit_mismatch`,
-    `:symbolic_stoichiometry`, and `:symbolic_exponent`.
+    `:jump_rate_unit_mismatch`, `:symbolic_stoichiometry`, and `:symbolic_exponent`.
     """
     kind::Symbol
     """Human-readable location/context where the issue was found."""
@@ -94,6 +94,10 @@ function _warn_unit_issues(issues::Vector{UnitValidationIssue})
         elseif issue.kind == :reaction_rate_unit_mismatch
             @warn(string(
                 "Reaction rate laws are expected to have units of ", issue.lhs_unit,
+                " however, ", issue.context, " has units of ", issue.rhs_unit, "."))
+        elseif issue.kind == :jump_rate_unit_mismatch
+            @warn(string(
+                "Jump rates are expected to have units of ", issue.lhs_unit,
                 " however, ", issue.context, " has units of ", issue.rhs_unit, "."))
         elseif issue.kind == :reaction_side_unit_mismatch
             @warn(string("in ", issue.context,
@@ -452,6 +456,44 @@ function _validate_equation(eq::Equation; noise_units=nothing, issues=nothing, w
         _validation_push!(issues, issue)
         warn && @warn(string("Equation unit mismatch in ", eq,
             ": lhs has units ", lhs_unit, ", rhs has units ", rhs_unit, "."))
+    end
+    return valid
+end
+
+"""
+    _validate_jump(jump, timeunit; noise_units=nothing) -> Bool
+
+Validate units in a symbolic `ConstantRateJump` or `VariableRateJump`. Checks:
+1. Internal consistency of additive terms in the rate, and that the rate has units of
+   inverse time.
+2. Each affect equation, via `_validate_equation`.
+"""
+function _validate_jump(jump::Union{ConstantRateJump, VariableRateJump}, timeunit;
+        noise_units = nothing, issues = nothing, warn::Bool = true)
+    valid = true
+    ctx = string("jump rate ", jump.rate)
+    if _has_symbolic_unitful_pow(jump.rate)
+        valid = false
+        issue = UnitValidationIssue(:symbolic_exponent, ctx, nothing, nothing,
+            "Symbolic exponent on unitful base is not supported for unit validation")
+        _validation_push!(issues, issue)
+        warn && @warn(string(ctx, ": symbolic exponent on unitful base, ",
+            "cannot validate units."))
+    else
+        valid &= _validate_unit_expr(jump.rate, ctx, noise_units; issues, warn)
+        expected = inv(timeunit)
+        rate_unit = catalyst_get_unit(jump.rate, noise_units)
+        if !_units_match(rate_unit, expected)
+            valid = false
+            issue = UnitValidationIssue(:jump_rate_unit_mismatch, ctx, expected, rate_unit,
+                "Jump rate must have units of inverse time.")
+            _validation_push!(issues, issue)
+            warn && @warn(string("Jump rates are expected to have units of ", expected,
+                " however, ", ctx, " has units of ", rate_unit, "."))
+        end
+    end
+    for eq in jump.affect!
+        valid &= _validate_equation(eq; noise_units, issues, warn)
     end
     return valid
 end
