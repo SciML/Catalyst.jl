@@ -2,6 +2,14 @@
 
 ## Unreleased (on master)
 
+- **FEATURE:** Shorter ways to set reactions' physical scales in the DSL. A scale's name can be
+  given on its own as reaction metadata, e.g. `k, A --> B, [Jump]` for
+  `k, A --> B, [physical_scale = PhysicalScale.Jump]` (and `[ODE, description = "..."]` with
+  other metadata), and the new `@default_physical_scale` option (e.g.
+  `@default_physical_scale ODE`) sets the scale of the reactions that don't give one. Every
+  `PhysicalScale` value's name can be used this way.
+
+## Catalyst 17.1
 - **BUGFIX, TECHNICALLY BREAKING:** The `ReactionSystem` constructor now errors when a
   completed system (e.g. one created by `@reaction_network`) is given as a subsystem through
   `systems`, as `compose` and `extend` already did. Such hierarchies were never supported: a
@@ -11,12 +19,6 @@
   `save_reactionsystem` in Catalyst 17.0.3 or earlier, now errors. Use the system from before
   `complete` is called on it instead, e.g. one created with `@network_component` (in a saved
   file, delete the subsystem's `complete(rs)` line; the error message says which one).
-- **FEATURE:** Shorter ways to set reactions' physical scales in the DSL. A scale's name can be
-  given on its own as reaction metadata, e.g. `k, A --> B, [Jump]` for
-  `k, A --> B, [physical_scale = PhysicalScale.Jump]` (and `[ODE, description = "..."]` with
-  other metadata), and the new `@default_physical_scale` option (e.g.
-  `@default_physical_scale ODE`) sets the scale of the reactions that don't give one. Every
-  `PhysicalScale` value's name can be used this way.
 
 ## Catalyst 17.0.3
 
