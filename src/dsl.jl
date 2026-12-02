@@ -236,21 +236,19 @@ end
 # entry it stands for. These are the names of the physical scales (e.g. `[Jump]` for
 # `[physical_scale = PhysicalScale.Jump]`), read from `PhysicalScale`, so that a new scale needs no
 # change here. Other kinds of bare entries can be added to this table.
-function bare_metadata_entries()
-    return Dict(Symbol(scale) => Expr(:(=), :physical_scale, scale)
-    for scale in instances(PhysicalScale.T))
-end
+const BARE_METADATA_ENTRIES = Dict{Symbol, Expr}(
+    Symbol(scale) => Expr(:(=), :physical_scale, scale) for scale in instances(PhysicalScale.T))
 
 # Replaces the bare entries of a reaction's metadata expression (`[Jump, key = val]`) by the
-# `key = value` entries they stand for.
+# `key = value` entries they stand for (copies, so the generated code never shares the table's
+# expressions).
 function expand_bare_metadata(metadata_line::Expr)
     any(arg -> arg isa Symbol, metadata_line.args) || return metadata_line
-    bare_entries = bare_metadata_entries()
     args = map(metadata_line.args) do arg
         arg isa Symbol || return arg
-        haskey(bare_entries, arg) ||
-            error("Unrecognized reaction metadata entry: $arg. Metadata entries should have the form `key = value`, or be the name of a physical scale ($(join(sort!(collect(keys(bare_entries))), ", "))), e.g. `[Jump]`.")
-        return bare_entries[arg]
+        haskey(BARE_METADATA_ENTRIES, arg) ||
+            error("Unrecognized reaction metadata entry: $arg. Metadata entries should have the form `key = value`, or be the name of a physical scale ($(join(sort!(collect(keys(BARE_METADATA_ENTRIES))), ", "))), e.g. `[Jump]`.")
+        return copy(BARE_METADATA_ENTRIES[arg])
     end
     return Expr(metadata_line.head, args...)
 end
@@ -1185,10 +1183,9 @@ function read_default_physical_scale_option(options)
         error("@default_physical_scale should have a single physical scale as its input, e.g. `@default_physical_scale ODE`. Got: \"$(options[:default_physical_scale])\".")
     scale = options[:default_physical_scale].args[3]
     if scale isa Symbol
-        bare_entries = bare_metadata_entries()
-        haskey(bare_entries, scale) ||
-            error("Unrecognized physical scale in @default_physical_scale: $scale. It should be one of $(join(sort!(collect(keys(bare_entries))), ", ")).")
-        scale = bare_entries[scale].args[2]
+        haskey(BARE_METADATA_ENTRIES, scale) ||
+            error("Unrecognized physical scale in @default_physical_scale: $scale. It should be one of $(join(sort!(collect(keys(BARE_METADATA_ENTRIES))), ", ")).")
+        scale = BARE_METADATA_ENTRIES[scale].args[2]
     end
     return [:(:physical_scale => $scale)]
 end
