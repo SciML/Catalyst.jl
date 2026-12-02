@@ -504,10 +504,12 @@ function push_reactions!(
             push!(metadata_i.args, :(only_use_rate = $(in(arrow, pure_rate_arrows))))
         end
 
-        # Checks that metadata fields are unique.
-        if !allunique(arg.args[1] for arg in metadata_i.args)
-            error("Some reaction metadata fields where repeated: $(metadata_i)")
-        end
+        # Checks that no metadata field is given twice (a bare scale, e.g. `Jump`, counts as a
+        # `physical_scale` field).
+        fields_i = [arg.args[1] for arg in metadata_i.args]
+        repeated = unique(filter(field -> count(isequal(field), fields_i) > 1, fields_i))
+        isempty(repeated) ||
+            error("Reaction metadata field(s) given more than once ($(join(repeated, ", "))) in: $line")
 
         # Extracts substrates, products, and rates for the i'th reaction.
         subs_i, prods_i, rate_i = get_tup_arg.((subs, prods, rate), i)
@@ -1159,10 +1161,8 @@ function add_tstop_syms!(new_ps, ex, all_syms)
     return nothing
 end
 
-# Returns the `default_reaction_metadata` output (to which `read_default_physical_scale_option`'s
-# entry is added).
-# Checks if the `@default_noise_scaling` option is used. If so, use it as the default value of
-# the `default_noise_scaling` reaction metadata, otherwise, returns an empty vector.
+# Reads the `@default_noise_scaling` option. Returns the default reaction metadata it gives, as a
+# vector expression: `[:noise_scaling => expr]` if the option is used, otherwise an empty one.
 function read_default_noise_scaling_option(options)
     if haskey(options, :default_noise_scaling)
         (length(options[:default_noise_scaling].args) != 3) &&
