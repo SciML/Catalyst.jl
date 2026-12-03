@@ -8,9 +8,11 @@
   other metadata), and the new `@default_physical_scale` option (e.g.
   `@default_physical_scale ODE`) sets the scale of the reactions that don't give one. Every
   `PhysicalScale` value's name can be used this way.
-- Unit validation (`validate_units`, `unit_checks = true`) now checks user-provided
-  `ConstantRateJump`s and `VariableRateJump`s: rates must have units of inverse time, and
-  affect equations must be unit consistent. `MassActionJump`s are still not checked.
+- **FEATURE, TECHNICALLY BREAKING:** Unit validation (`validate_units`, `unit_checks = true`)
+  now checks user-provided `ConstantRateJump`s and `VariableRateJump`s: rates must have units
+  of inverse time, and affect equations must be unit consistent. `MassActionJump`s are still
+  not checked. A system with `unit_checks = true` whose jumps have inconsistent units, which
+  used to be accepted, now errors; correct the jumps' units.
 
 ## Catalyst 17.1
 - **BUGFIX, TECHNICALLY BREAKING:** The `ReactionSystem` constructor now errors when a

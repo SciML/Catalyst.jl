@@ -461,7 +461,7 @@ function _validate_equation(eq::Equation; noise_units=nothing, issues=nothing, w
 end
 
 """
-    _validate_jump(jump, timeunit; noise_units=nothing) -> Bool
+    _validate_jump(jump, timeunit; noise_units=nothing, issues=nothing, warn=true) -> Bool
 
 Validate units in a symbolic `ConstantRateJump` or `VariableRateJump`. Checks:
 1. Internal consistency of additive terms in the rate, and that the rate has units of
