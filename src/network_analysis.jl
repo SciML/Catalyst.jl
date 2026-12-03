@@ -971,6 +971,47 @@ function cache_conservationlaw_eqs!(rn::ReactionSystem, N::AbstractMatrix, col_o
     return nothing
 end
 
+# Fills the conservation law cache from laws set with `set_conservationlaws`.
+function cache_user_conservationlaw_eqs!(rn::ReactionSystem, spec::UserConservationLaws)
+    C = spec.conservationmat
+    nullity = size(C, 1)
+    sts = species(rn)
+    smap = speciesmap(rn)
+    depidxs = [smap[s] for s in spec.depspecs]
+    indepidxs = setdiff(eachindex(sts), depidxs)
+    depspecs = sts[depidxs]
+    indepspecs = sts[indepidxs]
+
+    # Solve `C_dep * dep = consts - C_indep * indep` for the dependent species jointly.
+    # Solved exactly, then stored as `Float64`, like the automatic path. 
+    # `set_conservationlaws` has already checked that `C_dep` is invertible.
+    Cdep_inv = inv(Rational{Int}.(C[:, depidxs]))
+    indep_coefs = Cdep_inv * C[:, indepidxs]
+    conservedeqs = Vector{Equation}(undef, nullity)
+    for k in 1:nullity
+        rhs = zero(SymbolicT)
+        for (i, c) in enumerate(spec.constants)
+            iszero(Cdep_inv[k, i]) || (rhs += Float64(Cdep_inv[k, i]) * c)
+        end
+        for (j, s) in enumerate(indepspecs)
+            iszero(indep_coefs[k, j]) || (rhs -= Float64(indep_coefs[k, j]) * s)
+        end
+        conservedeqs[k] = depspecs[k] ~ rhs
+    end
+
+    nps = get_networkproperties(rn)
+    nps.conservationmat = copy(C)
+    nps.rank = numspecies(rn) - nullity
+    nps.nullity = nullity
+    nps.indepspecs = Set(indepspecs)
+    nps.depspecs = Set(depspecs)
+    nps.conservedeqs = conservedeqs
+    nps.constantdefs = copy(spec.constantdefs)
+    nps.conservedconsts = copy(spec.constants)
+
+    return nothing
+end
+
 """
     conservationlaws(rs::ReactionSystem)
 
@@ -984,6 +1025,10 @@ Notes:
 function conservationlaws(rs::ReactionSystem)
     nps = get_networkproperties(rs)
     !isempty(nps.conservationmat) && (return nps.conservationmat)
+    if has_user_conslaws(rs)
+        cache_user_conservationlaw_eqs!(rs, get_user_conslaws(rs))
+        return nps.conservationmat
+    end
     nsm = netstoichmat(rs)
     nps.conservationmat = conservationlaws(nsm; col_order = nps.col_order)
     cache_conservationlaw_eqs!(rs, nps.conservationmat, nps.col_order)
