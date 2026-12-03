@@ -26,9 +26,10 @@ function BK.BifurcationProblem(rs::ReactionSystem, u0_bif, ps, bif_par, args...;
     nsys = if Catalyst.num_cons_laws(rs) == 0
         complete(ss_ode_model(rs))
     else
-        Γ_vals = Catalyst.get_networkproperties(rs).conservedconst => 
-            [Symbolics.substitute(ceq.rhs, u0) for ceq in conservationlaw_constants(rs)]
-        ps = merge(Dict(ps), Dict(Γ_vals))
+        # Built from the laws, so works both for `Γ[i]` and for constants from `set_conservationlaws`.
+        Γ_vals = Dict(ceq.lhs => Symbolics.substitute(ceq.rhs, u0)
+                      for ceq in conservationlaw_constants(rs))
+        ps = merge(Dict(ps), Γ_vals)
         complete(ss_ode_model(rs; remove_conserved = true, include_cl_as_eqs = true))
     end
 
