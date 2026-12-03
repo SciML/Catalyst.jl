@@ -990,6 +990,130 @@ function conservationlaws(rs::ReactionSystem)
     return nps.conservationmat
 end
 
+# `linear_expansion` returns coefficients as symbolic constants, on which `== 0` and
+# `isinteger` don't work directly. Returns the number `x` holds (or `x`, if it is already a
+# number), and `nothing` if `x` isn't constant. Used in the subsequent function.
+function _symbolic_const_value(x)
+    x = unwrap(x)
+    if x isa SymbolicT
+        return SymbolicUtils.isconst(x) ? SymbolicUtils.unwrap_const(x) : nothing
+    end
+    return x isa Number ? x : nothing
+end
+
+"""
+    set_conservationlaws(rs::ReactionSystem, laws; eliminate = nothing)
+
+Return a copy of `rs` that uses the given conservation laws instead of the automatically
+computed ones, e.g. in [`conservedequations`](@ref) and when converting with
+`remove_conserved = true`. `eliminate` gives the species to eliminate, one per law.
+
+Notes:
+- `rs` must be complete, so the laws can't go stale through `compose`/`extend`.
+- Each law must have the form `constant ~ linear combination of species`, with integer
+  coefficients. One linearly independent law must be given per independent conservation law.
+- Each constant must be a new scalar parameter without a default value. Like `Γ`, its value
+  is computed from the initial conditions, or can be given in the parameter map.
+- The laws are solved for the eliminated species jointly, so a law may contain several of
+  them. If `eliminate` is not given, the species eliminated for the automatic laws are used.
+- [`conservedequations`](@ref) may contain `Float64` coefficients, e.g. `A ~ 0.5T - 0.5B`
+  for the law `T ~ 2A + B`.
+- The constants are stored in `Catalyst.get_networkproperties(rs).conservedconsts`;
+  `conservedconst` is not set.
+"""
+function set_conservationlaws(rs::ReactionSystem, laws::AbstractVector; eliminate = nothing)
+    # `complete_check` can't be used here because it errors when a system is complete
+    MT.iscomplete(rs) ||
+        error("`set_conservationlaws` requires a complete `ReactionSystem`. Call `complete` on $(nameof(rs)) first.")
+    all(eq -> eq isa Equation, laws) ||
+        error("Each conservation law must be an equation of the form `constant ~ linear combination of species`.")
+    laws = collect(Equation, laws)
+    m = length(laws)
+    sps = species(rs)
+    n = length(sps)
+
+    consts = SymbolicT[unwrap(eq.lhs) for eq in laws]
+    taken_names = Set{Symbol}(getname(s) for s in Iterators.flatten((parameters(rs), unknowns(rs))))
+    push!(taken_names, getname(get_iv(rs)))
+    seen_names = Set{Symbol}()
+    for c in consts
+        isspecies(c) &&
+            error("The left-hand side of a conservation law must be a parameter, but $c is a species. Laws must have the form `constant ~ linear combination of species`.")
+        (MT.isparameter(c) && !iscall(c) && symtype(c) <: Real && !isconstant(c)) ||
+            error("The left-hand side of a conservation law must be a single scalar parameter declared with `@parameters`, but got $c.")
+        (getname(c) in taken_names) &&
+            error("The conservation law constant $c has the same name as a parameter, species or variable of the system. Use a new parameter.")
+        (getname(c) in seen_names) &&
+            error("The conservation law constant $c is used in more than one law. Each law needs its own constant.")
+        push!(seen_names, getname(c))
+        (MT.hasdefault(c) && (MT.getdefault(c) !== missing)) &&
+            error("The conservation law constant $c has a default value. Remove the default, and give the value of $c in the parameter map when creating the problem instead.")
+    end
+
+    C = Matrix{Int}(undef, m, n)
+    for (i, eq) in enumerate(laws)
+        coefs, resid, islinear = Symbolics.linear_expansion(SymbolicT[unwrap(eq.rhs)], sps)
+        islinear && (_symbolic_const_value(resid[1]) == 0) ||
+            error("The right-hand side of the conservation law $eq must be a linear combination of the system's species with no other terms.")
+        for j in 1:n
+            v = _symbolic_const_value(coefs[1, j])
+            (v isa Real && isinteger(v)) ||
+                error("The coefficient of $(sps[j]) in the conservation law $eq must be an integer, but is $(coefs[1, j]).")
+            C[i, j] = Int(v)
+        end
+    end
+
+    nsm = netstoichmat(rs)
+    CS = C * nsm
+    notconserved = [laws[i] for i in 1:m if !iszero(@view CS[i, :])]
+    isempty(notconserved) ||
+        error("The following laws are not conserved by the system's reactions: $notconserved.")
+
+    # `cycles` also writes `nps.col_order`, so use a local `col_order` instead.
+    col_order = Int[]
+    nullity = size(conservationlaws(nsm; col_order), 1)
+    (m == nullity) ||
+        error("The system has $nullity independent conservation laws, but $m laws were given. Give exactly one law for each independent conservation law.")
+    (size(nullspace(C'), 2) == 0) ||
+        error("The given conservation laws are not linearly independent.")
+
+    # Find the species to eliminate. If not given, use those the automatic path would pick.
+    depidxs = if eliminate === nothing
+        col_order[(n - m + 1):end]
+    else
+        (length(eliminate) == m) ||
+            error("`eliminate` must contain one species per conservation law ($m), but contains $(length(eliminate)).")
+        smap = speciesmap(rs)
+        idxs = Vector{Int}(undef, m)
+        for (i, s) in enumerate(eliminate)
+            idxs[i] = get(smap, unwrap(s), 0)
+            (idxs[i] == 0) && error("$s, given in `eliminate`, is not a species of the system.")
+        end
+        allunique(idxs) || error("`eliminate` contains the same species more than once.")
+        idxs
+    end
+    # The laws are solved for the eliminated species jointly, so a law may contain several of
+    # them so long as they are solvable. 
+    # Uses exact arithmetic so rounding can't hide a singular choice.
+    iszero(det(Rational{Int}.(C[:, depidxs]))) &&
+        error("The species to eliminate, $(sps[depidxs]), can't all be solved for from the given conservation laws.")
+
+    # Tag the constants with the same metadata as the automatic `Γ`
+    tagged = Vector{SymbolicT}(undef, m)
+    for i in 1:m
+        c = unwrap(MT.setdefault(consts[i], missing))
+        c = MT.setguess(c, Initial(laws[i].rhs))
+        tagged[i] = setmetadata(c, ConservedParameter, true)
+    end
+    constantdefs = Equation[tagged[i] ~ laws[i].rhs for i in 1:m]
+    spec = UserConservationLaws(C, tagged, sps[depidxs], constantdefs)
+
+    # `setmetadata` makes a shallow copy, which would share the mutable cache with `rs`.
+    rs2 = setmetadata(rs, UserConservationLawsKey, spec)
+    @set! rs2.networkproperties = NetworkProperties{Int, SymbolicT}()
+    return rs2
+end
+
 """
     conservedquantities(state, cons_laws)
 

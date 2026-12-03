@@ -72,3 +72,53 @@ Returns a **new** [`ReactionSystem`](@ref) with the `ParameterMap` metadata set 
 The original system is not modified.
 """
 set_parameter_map(rs::ReactionSystem, pmap) = setmetadata(rs, ParameterMap, pmap)
+
+"""
+    UserConservationLawsKey
+
+Internal metadata key for storing user-specified conservation laws on a
+[`ReactionSystem`](@ref). Set by [`set_conservationlaws`](@ref) and read by
+`conservationlaws`, which fills the system's network property cache from them instead of
+computing the laws automatically.
+
+See also: `Catalyst.has_user_conslaws`, `Catalyst.get_user_conslaws`
+"""
+struct UserConservationLawsKey end
+
+"""
+    UserConservationLaws
+
+The validated conservation laws stored by [`set_conservationlaws`](@ref) under the
+`Catalyst.UserConservationLawsKey` metadata key.
+"""
+struct UserConservationLaws
+    """The law matrix, in the same form as `conservationlaws(rs)` returns."""
+    conservationmat::Matrix{Int}
+    """The conserved constants, tagged with the same metadata as the automatic `Γ`. Unlike
+    the automatic path, which stores the array parameter `Γ` as a single entry, these are
+    scalar parameters, one per law."""
+    constants::Vector{SymbolicT}
+    """The species to eliminate, in the order given by `eliminate` (or the order Catalyst
+    picked if `eliminate` was not given). There is one per law, but the laws are solved for
+    them jointly, so `depspecs[i]` is not tied to law `i`."""
+    depspecs::Vector{SymbolicT}
+    """The laws, `constant ~ linear combination of species`, using the tagged constants."""
+    constantdefs::Vector{Equation}
+end
+
+"""
+    has_user_conslaws(rs::ReactionSystem)
+
+Returns `true` if the [`ReactionSystem`](@ref) has user-specified conservation laws.
+"""
+has_user_conslaws(rs::ReactionSystem) = hasmetadata(rs, UserConservationLawsKey)
+
+"""
+    get_user_conslaws(rs::ReactionSystem)
+
+Returns the [`Catalyst.UserConservationLaws`](@ref) stored in the [`ReactionSystem`](@ref)
+or `nothing` if no conservation laws have been set with [`set_conservationlaws`](@ref).
+"""
+function get_user_conslaws(rs::ReactionSystem)
+    return getmetadata(rs, UserConservationLawsKey, nothing)::Union{Nothing, UserConservationLaws}
+end
