@@ -1788,8 +1788,10 @@ end
     validate_units(rs::ReactionSystem; info::String="", warn::Bool = true)
 
 Check that all species in the [`ReactionSystem`](@ref) have the same units, and that the
-rate laws of all reactions reduce to units of (species units) / (time units). Also validates
-unit consistency of non-reaction equations.
+rate laws of all reactions reduce to units of (species units) / (time units), with
+consistent units within each rate (e.g. of additive terms, and of the arguments of
+functions such as `exp`). Also validates unit consistency of non-reaction equations and of
+poissonians' rates.
 
 Uses `catalyst_get_unit` for SymbolicDimensions-preserving unit inference, avoiding
 the floating-point precision loss that occurs with MTKBase's `get_unit` when using non-SI
@@ -1798,9 +1800,12 @@ units like M or μM.
 Notes:
 - Correctly handles `only_use_rate=true` reactions (does not multiply substrate units into
   the rate).
-- Assumes reaction-local rate-expression checks (e.g. additive-term consistency) were already
-  performed on each `Reaction` (for example via `unit_checks = true` at `Reaction`
-  construction time, or by calling `validate_units(rx)` separately).
+- A function's unit is found by applying it to the units of its arguments. For Julia's own
+  functions (e.g. `exp`, `log`) and Catalyst's rate laws (e.g. `mm`, `hill`), a failure means
+  its arguments have incompatible units, which is an error. For other functions (e.g. ones
+  that don't accept quantities), the unit is taken to be unitless, which is reported (with the
+  units of the function's arguments) as an issue of kind `:unknown_function_unit` that doesn't
+  make the validation fail.
 - If all species/time/parameters are unitless, reaction-rate dimensional checks are skipped.
   This mode assumes rate/equation expressions do not include literal dimensional quantities
   (for example `us"..."` constants), which are currently unsupported model inputs.
@@ -1886,6 +1891,10 @@ function unit_validation_report(rs::ReactionSystem; info::String = "")
                     )
                     continue
                 end
+                # Unit consistency within the rate (e.g. of additive terms, and of functions'
+                # arguments, such as `exp`'s).
+                validated &= _validate_unit_expr(rx.rate, string(info, rx, ": rate"); issues,
+                    warn = false)
                 rxunits = catalyst_get_unit(rx.rate)
                 if !rx.only_use_rate
                     for (i, sub) in enumerate(rx.substrates)
@@ -1914,6 +1923,15 @@ function unit_validation_report(rs::ReactionSystem; info::String = "")
         validated &= _validate_equation(eq; noise_units, issues, warn = false)
     end
 
+    # Unit consistency within the rates of poissonians (`getpoissonianrate` is not public in
+    # ModelingToolkitBase).
+    for dN in MT.get_poissonians(rs)
+        rate = MT.getpoissonianrate(dN)
+        (rate === nothing) && continue
+        validated &= _validate_unit_expr(rate, string(info, "rate of poissonian ", dN),
+            noise_units; issues, warn = false)
+    end
+
     return UnitValidationReport(validated, issues)
 end
 
@@ -1921,10 +1939,13 @@ end
     assert_valid_units(rs::ReactionSystem; info::String = "")
 
 Run strict unit validation on a [`ReactionSystem`](@ref). Throws
-[`UnitValidationError`](@ref) if any unit inconsistency is detected.
+[`UnitValidationError`](@ref) if any unit inconsistency is detected. Otherwise, warns about
+any function whose unit couldn't be inferred (and is taken to be unitless).
 """
 function assert_valid_units(rs::ReactionSystem; info::String = "")
     report = unit_validation_report(rs; info)
     report.valid || throw(UnitValidationError(report, info))
+    # A valid report's issues only mark functions whose unit couldn't be inferred.
+    _warn_unit_issues(report.issues)
     return nothing
 end

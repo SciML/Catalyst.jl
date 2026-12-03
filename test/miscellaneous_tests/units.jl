@@ -1079,12 +1079,109 @@ let
         k, A --> B
     end
 
-    # DSL with @unit_checks true catches bad rate units at Reaction construction.
+    # DSL with @unit_checks true catches bad rate units when the system is created.
     @test_throws UnitValidationError @reaction_network begin
         @unit_checks true
         @ivs t [unit=us"s"]
         @species A(t) [unit=us"M"] B(t) [unit=us"M"]
         @parameters k_bad [unit=us"kg"]
         k_bad, A --> B
+    end
+end
+
+
+### Functions Applied to Arguments With Incompatible Units ###
+
+# Functions whose unit can't be inferred: one that doesn't accept quantities, and an input that
+# interpolates data given as plain numbers (applying it to a time with units throws a
+# `DimensionError`, which, for a function whose behavior on units isn't known, doesn't show that
+# its arguments have incompatible units).
+real_only_function(x::Real) = 2x
+@register_symbolic real_only_function(x::Real)
+const input_data = LinearInterpolation([0.0, 1.0, 4.0], [0.0, 1.0, 2.0])
+interpolated_input(time) = input_data(time)
+@register_symbolic interpolated_input(time)
+
+# A function applied to arguments with incompatible units (e.g. `exp` of a quantity with units)
+# makes the expression invalid, in a reaction rate, a registered rate law or an equation. Valid uses
+# (e.g. `exp(-C / c)`) pass. A function whose unit can't be inferred is reported, with its
+# arguments' units, without making the validation fail.
+let
+    @independent_variables t [unit=us"s"]
+    @species A(t) [unit=us"M"]
+    @variables V(t) [unit=us"M"]
+    @parameters k [unit=us"s^(-1)"] C [unit=us"M"] c [unit=us"M"] v [unit=us"M/s"] τ [unit=us"s"]
+    D = Differential(t)
+
+    # Reaction rates: `exp`, `log`, and a nested call (one issue, for the inner `exp`).
+    for rate in (k * exp(-C), k * log(C), k * exp(exp(-C)))
+        rs = complete(ReactionSystem([Reaction(rate, [A], nothing)], t; name = :rs))
+        report = Catalyst.unit_validation_report(rs)
+        @test !report.valid
+        @test only(report.issues).kind == :function_argument_unit_mismatch
+        @test (@test_logs (:warn,) match_mode=:any validate_units(rs)) == false
+        @test_throws UnitValidationError assert_valid_units(rs)
+    end
+
+    # A registered rate law whose arguments' units don't match (`mm(A, v, τ)` adds `A` and `τ`).
+    rs = complete(ReactionSystem([Reaction(mm(A, v, τ), [A], nothing; only_use_rate = true)], t;
+        name = :rs))
+    report = Catalyst.unit_validation_report(rs)
+    @test !report.valid
+    @test any(issue -> issue.kind == :function_argument_unit_mismatch, report.issues)
+
+    # An equation.
+    rs = complete(ReactionSystem([D(V) ~ k * V * exp(-C)], t, [V], [k, C]; name = :rs))
+    report = Catalyst.unit_validation_report(rs)
+    @test !report.valid
+    @test only(report.issues).kind == :function_argument_unit_mismatch
+
+    # Valid uses.
+    rxs = [Reaction(k * exp(-C / c), [A], nothing), Reaction(k * sqrt(C / c), [A], nothing),
+        Reaction(mm(A, v, c), [A], nothing; only_use_rate = true)]
+    @test validate_units(complete(ReactionSystem(rxs, t; name = :rs)))
+    @test validate_units(complete(ReactionSystem([D(V) ~ k * V * exp(-C / c)], t, [V], [k, C, c];
+        name = :rs)))
+
+    # Functions whose unit can't be inferred.
+    for (rate, arg_units) in ((k * real_only_function(C), "[1.0 M]"),
+            (k * interpolated_input(t), "[1.0 s]"))
+        rs = complete(ReactionSystem([Reaction(rate, [A], nothing)], t; name = :rs))
+        report = Catalyst.unit_validation_report(rs)
+        @test report.valid
+        issue = only(report.issues)
+        @test issue.kind == :unknown_function_unit
+        @test occursin(arg_units, issue.detail)
+        @test (@test_logs (:warn, r"can't be inferred") validate_units(rs)) == true
+        @test_logs (:warn, r"can't be inferred") assert_valid_units(rs)
+        @test_logs validate_units(rs; warn = false)
+    end
+
+    # The units within each reaction rate are checked by the system's validation too, e.g. that
+    # additive terms match (`k * A` is a rate of M/s, `v` one of M/s too, but `k + v` is invalid).
+    rs = complete(ReactionSystem([Reaction(k + v, [A], nothing)], t; name = :rs))
+    report = Catalyst.unit_validation_report(rs)
+    @test !report.valid
+    @test any(issue -> issue.kind == :additive_term_unit_mismatch, report.issues)
+
+    # So are those within poissonians' rates.
+    @parameters λ [unit=us"M/s"]
+    @variables X(t) [unit=us"M"]
+    for (rate, valid) in ((λ * exp(-C), false), (λ * exp(-C / c), true))
+        @poissonians dN(rate)
+        rs = complete(ReactionSystem([Reaction(k, [A], nothing), D(X) ~ dN], t, [A, X],
+            [λ, k, C, c]; poissonians = [dN], name = :rs))
+        report = Catalyst.unit_validation_report(rs)
+        @test report.valid == valid
+        valid || @test only(report.issues).kind == :function_argument_unit_mismatch
+    end
+
+    # In the DSL, `@unit_checks true` validates the system, including the units within rates.
+    @test_throws UnitValidationError @reaction_network begin
+        @unit_checks true
+        @ivs t [unit=us"s"]
+        @species A(t) [unit=us"M"]
+        @parameters k [unit=us"s^(-1)"] C [unit=us"M"]
+        k * exp(-C), A --> 0
     end
 end

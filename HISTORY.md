@@ -8,6 +8,19 @@
   other metadata), and the new `@default_physical_scale` option (e.g.
   `@default_physical_scale ODE`) sets the scale of the reactions that don't give one. Every
   `PhysicalScale` value's name can be used this way.
+- **BUGFIX, TECHNICALLY BREAKING:** Unit validation (`validate_units`, `unit_checks = true`)
+  now reports a function applied to arguments with incompatible units, such as `exp(-C)` or
+  `log(C)` for a `C` with units, or a rate law such as `mm(X, v, K)` whose `X` and `K` have
+  different units (#1618); these used to pass, with only a logged warning. Validating a
+  `ReactionSystem` now also checks the units within each reaction rate (e.g. that additive terms
+  match), which was only done when validating individual reactions, and within poissonians'
+  rates. (With `@unit_checks true`, the DSL now validates only the system, which covers its
+  reactions, rather than each reaction too.) Models with such errors,
+  which used to pass validation, now fail it; correct their units (e.g. use `exp(-C / C0)` with
+  `C0` in the units of `C`). A function whose unit can't be inferred (e.g. one that doesn't
+  accept quantities) is still taken to be unitless, and is now listed in the validation report
+  (as an issue of kind `:unknown_function_unit`, with its arguments' units) without making the
+  validation fail.
 
 ## Catalyst 17.1
 - **BUGFIX, TECHNICALLY BREAKING:** The `ReactionSystem` constructor now errors when a

@@ -29,7 +29,10 @@ struct UnitValidationIssue
     `:reaction_side_unit_mismatch`, `:comparison_unit_mismatch`,
     `:conditional_condition_unit_mismatch`,
     `:conditional_branch_unit_mismatch`, `:exponent_unit_mismatch`,
-    `:symbolic_stoichiometry`, and `:symbolic_exponent`.
+    `:function_argument_unit_mismatch`, `:symbolic_stoichiometry`, `:symbolic_exponent`, and
+    `:unknown_function_unit`. The last marks a function whose unit couldn't be inferred (it is
+    taken to be unitless), e.g. one that doesn't accept quantities; it doesn't make the
+    validation fail.
     """
     kind::Symbol
     """Human-readable location/context where the issue was found."""
@@ -48,7 +51,10 @@ end
 Structured output from unit validation.
 """
 struct UnitValidationReport
-    """`true` if no unit issues were found, otherwise `false`."""
+    """
+    `true` if no unit issues were found, otherwise `false`. Issues of kind
+    `:unknown_function_unit` (functions whose unit couldn't be inferred) don't count.
+    """
     valid::Bool
     """All collected diagnostics."""
     issues::Vector{UnitValidationIssue}
@@ -116,6 +122,8 @@ function _warn_unit_issues(issues::Vector{UnitValidationIssue})
         elseif issue.kind == :exponent_unit_mismatch
             @warn(string(issue.context, ": exponent must be unitless, got [",
                 issue.rhs_unit, "]."))
+        elseif issue.kind in (:function_argument_unit_mismatch, :unknown_function_unit)
+            @warn(string(issue.context, ": ", issue.detail, "."))
         elseif issue.kind == :symbolic_stoichiometry
             @warn(string(issue.context, ": ", issue.detail, "."))
         elseif issue.kind == :symbolic_exponent
@@ -275,24 +283,40 @@ function _cgu_op(op::Differential, args, noise_units)
     return catalyst_get_unit(args[1], noise_units) / catalyst_get_unit(op.x, noise_units)^op.order
 end
 
+# Whether `op` has its own unit rule above. Any other function goes through the generic fallback
+# below, which applies it to the units of its arguments.
+function _has_own_unit_rule(op)
+    return op isa Union{typeof(*), typeof(/), typeof(+), typeof(-), Comparison, Conditional,
+        Differential}
+end
+
+# Applies `op` to the units of its arguments, as the generic fallback below does. Returns
+# `(unit, failure)`: the resulting unit and `nothing`, or `nothing` and the error thrown (or
+# `:no_unit` if the result is neither a quantity nor a number).
+function _apply_to_units(op, unit_args)
+    result = try
+        op(unit_args...)
+    catch e
+        return (nothing, e)
+    end
+    result isa DQ.AbstractQuantity && return (oneunit(result), nothing)
+    result isa Number && return (SYM_UNITLESS, nothing)
+    return (nothing, :no_unit)
+end
+
+# Whether applying `op` to quantities reliably gives its unit, so that a `DimensionError` means
+# that its arguments have incompatible units: Julia's own functions (e.g. `exp`, `log`) and
+# Catalyst's rate laws (e.g. `mm`, `hill`). Other functions may fail on quantities for other
+# reasons (e.g. an interpolation comparing a time with plain numbers).
+_has_known_units(op) = (op isa Function) && (parentmodule(op) in (Base, Catalyst))
+
 # Generic fallback: call the function with unit arguments and use oneunit to
 # strip the numeric coefficient. This handles registered functions like mm, hill, etc.
+# If this fails, the unit is taken to be unitless; unit validation (`_vue_walk`) reports it.
 function _cgu_op(op, args, noise_units)
     unit_args = [catalyst_get_unit(a, noise_units) for a in args]
-    try
-        result = op(unit_args...)
-        if result isa DQ.AbstractQuantity
-            return oneunit(result)
-        end
-        if (result isa Bool) || (result isa Number)
-            return SYM_UNITLESS
-        end
-        @warn "Cannot infer unit for $op with units $unit_args: unsupported return type $(typeof(result))."
-        return SYM_UNITLESS
-    catch e
-        @warn "Cannot infer unit for $op with units $unit_args: $e"
-        return SYM_UNITLESS
-    end
+    unit, failure = _apply_to_units(op, unit_args)
+    return (failure === nothing) ? unit : SYM_UNITLESS
 end
 
 """
@@ -406,6 +430,30 @@ function _vue_walk(x, label, noise_units; issues=nothing, warn::Bool = true)
                     true_unit, false_unit, "ifelse branches must have matching units.")
                 _validation_push!(issues, issue)
                 warn && @warn("$label: ifelse branches have mismatched units [$true_unit] and [$false_unit] in $x.")
+            end
+        elseif !(SymbolicUtils.issym(op) || op === getindex || _has_own_unit_rule(op))
+            # A function without its own unit rule (e.g. `exp`, or a registered rate law such as
+            # `mm`), whose unit is found by applying it to its arguments' units. If that fails for
+            # a function whose behavior on units is known, its arguments have incompatible units;
+            # otherwise, its unit can't be inferred (it is taken to be unitless), which is reported
+            # without making the expression invalid.
+            unit_args = [catalyst_get_unit(a, noise_units) for a in args]
+            _, failure = _apply_to_units(op, unit_args)
+            if failure !== nothing
+                arg_units = string("[", join(unit_args, "], ["), "]")
+                if (failure isa DQ.DimensionError) && _has_known_units(op)
+                    valid = false
+                    kind = :function_argument_unit_mismatch
+                    detail = string(op, " is applied to arguments with incompatible units (",
+                        arg_units, ") in ", x)
+                else
+                    kind = :unknown_function_unit
+                    detail = string("the unit of ", op, " can't be inferred for arguments with ",
+                        "units ", arg_units, ", so it is taken to be unitless, in ", x)
+                end
+                _validation_push!(issues,
+                    UnitValidationIssue(kind, string(label), nothing, nothing, detail))
+                warn && @warn("$label: $detail.")
             end
         end
 
