@@ -15,12 +15,16 @@
   `ReactionSystem` now also checks the units within each reaction rate (e.g. that additive terms
   match), which was only done when validating individual reactions, and within poissonians'
   rates. (With `@unit_checks true`, the DSL now validates only the system, which covers its
-  reactions, rather than each reaction too.) Models with such errors,
-  which used to pass validation, now fail it; correct their units (e.g. use `exp(-C / C0)` with
-  `C0` in the units of `C`). A function whose unit can't be inferred (e.g. one that doesn't
-  accept quantities) is still taken to be unitless, and is now listed in the validation report
-  (as an issue of kind `:unknown_function_unit`, with its arguments' units) without making the
-  validation fail.
+  reactions, rather than each reaction too.) Models with such errors, which used to pass
+  validation, now fail it; correct their units (e.g. use `exp(-C / C0)` with `C0` in the units
+  of `C`). A function whose unit can't be inferred (e.g. one that doesn't accept quantities) is
+  still taken to be unitless, and is now listed in the validation report (as an issue of kind
+  `:unknown_function_unit`, with its arguments' units) without making the validation fail.
+- **FEATURE, TECHNICALLY BREAKING:** Unit validation (`validate_units`, `unit_checks = true`)
+  now checks user-provided `ConstantRateJump`s and `VariableRateJump`s: rates must have units
+  of inverse time, and affect equations must be unit consistent. `MassActionJump`s are still
+  not checked. A system with `unit_checks = true` whose jumps have inconsistent units, which
+  used to be accepted, now errors; correct the jumps' units.
 
 ## Catalyst 17.1
 - **BUGFIX, TECHNICALLY BREAKING:** The `ReactionSystem` constructor now errors when a

@@ -1790,8 +1790,9 @@ end
 Check that all species in the [`ReactionSystem`](@ref) have the same units, and that the
 rate laws of all reactions reduce to units of (species units) / (time units), with
 consistent units within each rate (e.g. of additive terms, and of the arguments of
-functions such as `exp`). Also validates unit consistency of non-reaction equations and of
-poissonians' rates.
+functions such as `exp`). Also validates unit consistency of non-reaction equations, of
+poissonians' rates, and of user-provided `ConstantRateJump`s and `VariableRateJump`s (rates
+must have units of inverse time, and each affect equation must be unit consistent).
 
 Uses `catalyst_get_unit` for SymbolicDimensions-preserving unit inference, avoiding
 the floating-point precision loss that occurs with MTKBase's `get_unit` when using non-SI
@@ -1813,7 +1814,7 @@ Notes:
   flattened system if you want to check the full composed system.
 - Does not require that non-species variables have consistent units (outside of the
   equations in which they appear).
-- Does not handle events or user-provided jumps.
+- Does not handle events or user-provided `MassActionJump`s.
 """
 function validate_units(rs::ReactionSystem; info::String = "", warn::Bool = true)
     report = unit_validation_report(rs; info)
@@ -1930,6 +1931,12 @@ function unit_validation_report(rs::ReactionSystem; info::String = "")
         (rate === nothing) && continue
         validated &= _validate_unit_expr(rate, string(info, "rate of poissonian ", dN),
             noise_units; issues, warn = false)
+    end
+
+    timeunit = catalyst_get_unit(get_iv(rs))
+    for jump in MT.get_jumps(rs)
+        (jump isa MassActionJump) && continue
+        validated &= _validate_jump(jump, timeunit; noise_units, issues, warn = false)
     end
 
     return UnitValidationReport(validated, issues)
