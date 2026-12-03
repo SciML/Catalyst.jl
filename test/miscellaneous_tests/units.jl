@@ -1272,3 +1272,79 @@ let
         valid || @test only(report.issues).kind == :function_argument_unit_mismatch
     end
 end
+
+# System validation includes each reaction's own checks: of its substrates and products, including
+# constant species (which aren't among the species compared across the system), also in spatial
+# systems (whose checks across the system aren't supported) and with the DSL's `@unit_checks`.
+let
+    @independent_variables t [unit=us"s"] x [unit=us"m"]
+    @species A(t) [unit=us"M"] Ax(t, x) [unit=us"M"] Bx(t, x) [unit=us"kg"]
+    @parameters k [unit=us"s^(-1)"] B [isconstantspecies=true, unit=us"kg"]
+
+    # A constant species product with other units than the substrate.
+    rs = complete(ReactionSystem([Reaction(k, [A], [B])], t; name = :rs))
+    report = Catalyst.unit_validation_report(rs)
+    @test !report.valid
+    @test any(issue -> issue.kind == :reaction_side_unit_mismatch, report.issues)
+    @test_throws UnitValidationError @reaction_network begin
+        @unit_checks true
+        @ivs t [unit=us"s"]
+        @species A(t) [unit=us"M"]
+        @parameters k [unit=us"s^(-1)"] B [isconstantspecies=true, unit=us"kg"]
+        k, A --> B
+    end
+
+    # A spatial reaction whose sides have different units.
+    rs = complete(ReactionSystem([Reaction(k, [Ax], [Bx])], t; spatial_ivs = [x], name = :rs))
+    report = Catalyst.unit_validation_report(rs)
+    @test !report.valid
+    @test any(issue -> issue.kind == :reaction_side_unit_mismatch, report.issues)
+    @test_throws UnitValidationError @reaction_network begin
+        @unit_checks true
+        @ivs t [unit=us"s"] x [unit=us"m"]
+        @species A(t, x) [unit=us"M"] B(t, x) [unit=us"kg"]
+        @parameters k [unit=us"s^(-1)"]
+        k, A --> B
+    end
+end
+
+# The units within each rate are checked even when species, time and parameters are all unitless
+# (where the rates' units aren't compared with those of the species and time), e.g. for a
+# variable with units in a rate.
+let
+    @independent_variables t
+    @species A(t)
+    @variables V(t) [unit=us"m"]
+    D = Differential(t)
+    for (rate, kind) in ((exp(-V), :function_argument_unit_mismatch),
+            (1 + V, :additive_term_unit_mismatch))
+        rs = complete(ReactionSystem([Reaction(rate, [A], nothing), D(V) ~ -V], t, [A, V], [];
+            name = :rs))
+        report = Catalyst.unit_validation_report(rs)
+        @test !report.valid
+        @test any(issue -> issue.kind == kind, report.issues)
+    end
+end
+
+# Functions from submodules of `Base` (e.g. `sinpi`, `sind` and `sec`, from `Base.Math`) are
+# known, so incompatible arguments are an error; a poissonian rate with a symbolic exponent on a
+# base with units can't be validated (as for reaction and jump rates).
+let
+    @independent_variables t [unit=us"s"]
+    @species A(t) [unit=us"M"]
+    @variables X(t) [unit=us"M"]
+    @parameters k [unit=us"s^(-1)"] C [unit=us"M"] λ [unit=us"M/s"] n
+    D = Differential(t)
+    for f in (sinpi, sind, sec)
+        rs = complete(ReactionSystem([Reaction(k * f(C), [A], nothing)], t; name = :rs))
+        report = Catalyst.unit_validation_report(rs)
+        @test !report.valid
+        @test only(report.issues).kind == :function_argument_unit_mismatch
+    end
+    @poissonians dN(λ * C^n)
+    rs = complete(ReactionSystem([Reaction(k, [A], nothing), D(X) ~ dN], t, [A, X], [λ, k, C, n];
+        poissonians = [dN], name = :rs))
+    report = Catalyst.unit_validation_report(rs)
+    @test !report.valid
+    @test any(issue -> issue.kind == :symbolic_exponent, report.issues)
+end

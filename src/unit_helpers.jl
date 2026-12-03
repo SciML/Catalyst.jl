@@ -309,10 +309,15 @@ function _apply_to_units(op, unit_args)
 end
 
 # Whether applying `op` to quantities reliably gives its unit, so that a `DimensionError` means
-# that its arguments have incompatible units: Julia's own functions (e.g. `exp`, `log`) and
-# Catalyst's rate laws (e.g. `mm`, `hill`). Other functions may fail on quantities for other
-# reasons (e.g. an interpolation comparing a time with plain numbers).
-_has_known_units(op) = (op isa Function) && (parentmodule(op) in (Base, Catalyst))
+# that its arguments have incompatible units: Julia's own functions (defined in `Base` or its
+# submodules, e.g. `exp`, or `sinpi` in `Base.Math`) and Catalyst's rate laws (e.g. `mm`,
+# `hill`). Other functions may fail on quantities for other reasons (e.g. an interpolation
+# comparing a time with plain numbers).
+function _has_known_units(op)
+    op isa Function || return false
+    mod = parentmodule(op)
+    return (mod === Catalyst) || (Base.moduleroot(mod) === Base)
+end
 
 # Generic fallback: call the function with unit arguments and use oneunit to
 # strip the numeric coefficient. This handles registered functions like mm, hill, etc.

@@ -1790,9 +1790,11 @@ end
 Check that all species in the [`ReactionSystem`](@ref) have the same units, and that the
 rate laws of all reactions reduce to units of (species units) / (time units), with
 consistent units within each rate (e.g. of additive terms, and of the arguments of
-functions such as `exp`). Also validates unit consistency of non-reaction equations, of
-poissonians' rates, and of user-provided `ConstantRateJump`s and `VariableRateJump`s (rates
-must have units of inverse time, and each affect equation must be unit consistent).
+functions such as `exp`), and that each reaction's substrates and products (including
+constant species) have consistent units. Also validates unit consistency of non-reaction
+equations, of poissonians' rates, and of user-provided `ConstantRateJump`s and
+`VariableRateJump`s (rates must have units of inverse time, and each affect equation must be
+unit consistent).
 
 Uses `catalyst_get_unit` for SymbolicDimensions-preserving unit inference, avoiding
 the floating-point precision loss that occurs with MTKBase's `get_unit` when using non-SI
@@ -1807,9 +1809,12 @@ Notes:
   that don't accept quantities), the unit is taken to be unitless, which is reported (with the
   units of the function's arguments) as an issue of kind `:unknown_function_unit` that doesn't
   make the validation fail.
-- If all species/time/parameters are unitless, reaction-rate dimensional checks are skipped.
+- If all species/time/parameters are unitless, the comparison of each rate's units with
+  (species units) / (time units) is skipped (the checks within each reaction are still done).
   This mode assumes rate/equation expressions do not include literal dimensional quantities
   (for example `us"..."` constants), which are currently unsupported model inputs.
+- For spatial systems, only each reaction's own checks (within its rate, and of its
+  substrates and products) are done.
 - Does not check subsystems, use `flatten(rs)` and then call `validate_units` on the
   flattened system if you want to check the full composed system.
 - Does not require that non-species variables have consistent units (outside of the
@@ -1830,14 +1835,22 @@ Run unit validation on a [`ReactionSystem`](@ref) and return a
 issue diagnostics.
 """
 function unit_validation_report(rs::ReactionSystem; info::String = "")
-    # Unit checks are not yet supported for spatial systems (multiple IVs).
-    if !isempty(get_sivs(rs))
-        return UnitValidationReport(true, UnitValidationIssue[])
-    end
-
-    specs = get_species(rs)
     issues = UnitValidationIssue[]
     validated = true
+
+    # Each reaction's own checks: the units within its rate, and those of its substrates and
+    # products (including constant species, which aren't among the species compared below).
+    # These are local to the reaction, so they are also done for spatial systems.
+    for rx in get_rxs(rs)
+        rx_report = unit_validation_report(rx; info)
+        validated &= rx_report.valid
+        append!(issues, rx_report.issues)
+    end
+
+    # The checks across the system are not yet supported for spatial systems (multiple IVs).
+    isempty(get_sivs(rs)) || return UnitValidationReport(validated, issues)
+
+    specs = get_species(rs)
 
     # Checks species and reaction rates if species are present.
     if !isempty(specs)
@@ -1880,22 +1893,9 @@ function unit_validation_report(rs::ReactionSystem; info::String = "")
                     )
                     continue
                 end
-                # Symbolic exponents on unitful bases have indeterminate units.
-                if _has_symbolic_unitful_pow(rx.rate)
-                    validated = false
-                    push!(
-                        issues, UnitValidationIssue(
-                            :symbolic_exponent,
-                            string(rx), nothing, nothing,
-                            "Symbolic exponent on unitful base is not supported for unit validation"
-                        )
-                    )
-                    continue
-                end
-                # Unit consistency within the rate (e.g. of additive terms, and of functions'
-                # arguments, such as `exp`'s).
-                validated &= _validate_unit_expr(rx.rate, string(info, rx, ": rate"); issues,
-                    warn = false)
+                # Symbolic exponents on unitful bases have indeterminate units (reported by the
+                # reaction's own checks above).
+                _has_symbolic_unitful_pow(rx.rate) && continue
                 rxunits = catalyst_get_unit(rx.rate)
                 if !rx.only_use_rate
                     for (i, sub) in enumerate(rx.substrates)
@@ -1929,8 +1929,14 @@ function unit_validation_report(rs::ReactionSystem; info::String = "")
     for dN in MT.get_poissonians(rs)
         rate = MT.getpoissonianrate(dN)
         (rate === nothing) && continue
-        validated &= _validate_unit_expr(rate, string(info, "rate of poissonian ", dN),
-            noise_units; issues, warn = false)
+        label = string(info, "rate of poissonian ", dN)
+        if _has_symbolic_unitful_pow(rate)
+            validated = false
+            push!(issues, UnitValidationIssue(:symbolic_exponent, label, nothing, nothing,
+                "Symbolic exponent on unitful base is not supported for unit validation"))
+            continue
+        end
+        validated &= _validate_unit_expr(rate, label, noise_units; issues, warn = false)
     end
 
     timeunit = catalyst_get_unit(get_iv(rs))

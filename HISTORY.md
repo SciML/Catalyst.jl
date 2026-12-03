@@ -12,14 +12,16 @@
   now reports a function applied to arguments with incompatible units, such as `exp(-C)` or
   `log(C)` for a `C` with units, or a rate law such as `mm(X, v, K)` whose `X` and `K` have
   different units (#1618); these used to pass, with only a logged warning. Validating a
-  `ReactionSystem` now also checks the units within each reaction rate (e.g. that additive terms
-  match), which was only done when validating individual reactions, and within poissonians'
-  rates. (With `@unit_checks true`, the DSL now validates only the system, which covers its
-  reactions, rather than each reaction too.) Models with such errors, which used to pass
-  validation, now fail it; correct their units (e.g. use `exp(-C / C0)` with `C0` in the units
-  of `C`). A function whose unit can't be inferred (e.g. one that doesn't accept quantities) is
-  still taken to be unitless, and is now listed in the validation report (as an issue of kind
-  `:unknown_function_unit`, with its arguments' units) without making the validation fail.
+  `ReactionSystem` now also does each reaction's own checks (of the units within its rate, e.g.
+  that additive terms match, and of its substrates and products, including constant species),
+  which were only done when validating individual reactions, also for spatial systems, and
+  checks the units within poissonians' rates. (With `@unit_checks true`, the DSL now validates
+  only the system, which covers its reactions, rather than each reaction too.) Models with such
+  errors, which used to pass validation, now fail it; correct their units (e.g. use
+  `exp(-C / C0)` with `C0` in the units of `C`). A function whose unit can't be inferred (e.g.
+  one that doesn't accept quantities) is still taken to be unitless, and is now listed in the
+  validation report (as an issue of kind `:unknown_function_unit`, with its arguments' units)
+  without making the validation fail.
 - **FEATURE, TECHNICALLY BREAKING:** Unit validation (`validate_units`, `unit_checks = true`)
   now checks user-provided `ConstantRateJump`s and `VariableRateJump`s: rates must have units
   of inverse time, and affect equations must be unit consistent. `MassActionJump`s are still
