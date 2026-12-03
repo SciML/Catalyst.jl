@@ -549,7 +549,8 @@ function ReactionSystem(
         discrete_events = nothing,
         tstops = [],
         metadata = MT.MetadataT(),
-        disable_forbidden_symbol_check = false
+        disable_forbidden_symbol_check = false,
+        skip_scalarize_equations = false
     )
 
     # Error checks
@@ -597,6 +598,8 @@ function ReactionSystem(
     end
 
     # Handles reactions and equations. Sorts so that reactions are before equations in the equations vector.
+    # `skip_scalarize_equations = true` when the equations are already scalarized (e.g. by
+    # `make_ReactionSystem_internal`), to skip a redundant pass.
     eqs′ = scalarize_equations(eqs)
     sort!(eqs′; by = eqsortby)
     rxs = Reaction[rx for rx in eqs′ if rx isa Reaction]
@@ -724,7 +727,7 @@ function make_ReactionSystem_internal(
     # Initialises the new unknowns and parameter vectors.
     us = OrderedSet{SymbolicT}(us_in)
     ps = OrderedSet{SymbolicT}(ps_in)
-    
+
     # Splits equations for whole arrays into one equation per element before the unknowns are
     # collected from them, so that only the elements they use become unknowns.
     rxs_and_eqs = scalarize_equations(rxs_and_eqs)
@@ -797,7 +800,8 @@ function make_ReactionSystem_internal(
     # Note: brownians are passed as the 5th positional argument.
     return ReactionSystem(
         fulleqs, t, usv, psv, brownians; poissonians, spatial_ivs,
-        continuous_events, discrete_events, tstops, observed, jumps, kwargs...
+        continuous_events, discrete_events, tstops, observed, jumps,
+        skip_scalarize_equations = true, kwargs...
     )
 end
 
