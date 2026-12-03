@@ -50,6 +50,14 @@
 - **BUGFIX:** `steady_state_stability` and `steady_state_jac` now work for networks with bound
   parameters (e.g. `r` declared by `@parameters r = 2q`), for which they used to fail with an
   assertion error.
+- **FEATURE:** Shorter ways to set reactions' physical scales in the DSL. A scale's name can be
+  given on its own as reaction metadata, e.g. `k, A --> B, [Jump]` for
+  `k, A --> B, [physical_scale = PhysicalScale.Jump]` (and `[ODE, description = "..."]` with
+  other metadata), and the new `@default_physical_scale` option (e.g.
+  `@default_physical_scale ODE`) sets the scale of the reactions that don't give one. Every
+  `PhysicalScale` value's name can be used this way.
+
+## Catalyst 17.1
 - **BUGFIX, TECHNICALLY BREAKING:** The `ReactionSystem` constructor now errors when a
   completed system (e.g. one created by `@reaction_network`) is given as a subsystem through
   `systems`, as `compose` and `extend` already did. Such hierarchies were never supported: a

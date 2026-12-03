@@ -538,3 +538,82 @@ let
     rs2 = complete(rs2)
     @test Catalyst.isequivalent(rs, rs2)
 end
+
+# Physical scale shorthands: a physical scale's name as a bare reaction metadata entry (`[Jump]`
+# for `[physical_scale = PhysicalScale.Jump]`), and `@default_physical_scale`, the scale of the
+# reactions that don't give one.
+let
+    # Every scale's name works, with other metadata, and in bundled and bidirectional reactions.
+    rn = @reaction_network begin
+        k1, A --> B, [ODE]
+        k2, B --> C, [SDE, description = "conversion"]
+        (k3, k4), C <--> D, ([Jump], [VariableRateJump])
+        k5, (A, B) --> 0, [Auto]
+        k6, D --> A
+    end
+    rxs = reactions(rn)
+    @test Catalyst.get_physical_scale.(rxs) == [PhysicalScale.ODE, PhysicalScale.SDE,
+        PhysicalScale.Jump, PhysicalScale.VariableRateJump, PhysicalScale.Auto,
+        PhysicalScale.Auto, PhysicalScale.Auto]
+    @test Catalyst.has_physical_scale.(rxs) == [true, true, true, true, true, true, false]
+    @test Catalyst.getmetadata(rxs[2], :description) == "conversion"
+    rn_long = @reaction_network begin
+        k1, A --> B, [physical_scale = PhysicalScale.ODE]
+        k2, B --> C, [physical_scale = PhysicalScale.SDE, description = "conversion"]
+        (k3, k4), C <--> D, ([physical_scale = PhysicalScale.Jump],
+            [physical_scale = PhysicalScale.VariableRateJump])
+        k5, (A, B) --> 0, [physical_scale = PhysicalScale.Auto]
+        k6, D --> A
+    end
+    @test Catalyst.isequivalent(rn, rn_long)
+
+    # The default applies to the reactions that don't give a scale (also in `@network_component`).
+    rn = @reaction_network begin
+        @default_physical_scale ODE
+        k1, A --> B
+        k2, B --> A, [Jump]
+    end
+    @test Catalyst.get_physical_scale.(reactions(rn)) == [PhysicalScale.ODE, PhysicalScale.Jump]
+    rn = @network_component begin
+        @default_physical_scale Jump
+        k1, A --> B
+    end
+    @test Catalyst.get_physical_scale(only(reactions(rn))) == PhysicalScale.Jump
+
+    # The default may also be an expression or an interpolated value, and combines with
+    # `@default_noise_scaling`.
+    rn = @reaction_network begin
+        @default_physical_scale PhysicalScale.SDE
+        k, A --> B
+    end
+    @test Catalyst.get_physical_scale(only(reactions(rn))) == PhysicalScale.SDE
+    scale = PhysicalScale.VariableRateJump
+    rn = @reaction_network begin
+        @parameters η
+        @default_noise_scaling η
+        @default_physical_scale $scale
+        k, A --> B
+    end
+    rx = only(reactions(rn))
+    @test Catalyst.get_physical_scale(rx) == PhysicalScale.VariableRateJump
+    @test isequal(Catalyst.getnoisescaling(rx), rn.η)
+
+    # Errors: an unknown bare entry or default scale, two scales for one reaction, and a default
+    # scale that evaluates to something other than a physical scale.
+    @test_throws "Unrecognized reaction metadata entry: Leaping" @eval @reaction_network begin
+        k, A --> B, [Leaping]
+    end
+    @test_throws "Some reaction metadata fields were repeated" @eval @reaction_network begin
+        k, A --> B, [Jump, ODE]
+    end
+    @test_throws "Unrecognized physical scale in @default_physical_scale" @eval @reaction_network begin
+        @default_physical_scale Leaping
+        k, A --> B
+    end
+    for scale in (:ODE, "ODE")
+        @test_throws ArgumentError @reaction_network begin
+            @default_physical_scale $scale
+            k, A --> B
+        end
+    end
+end
