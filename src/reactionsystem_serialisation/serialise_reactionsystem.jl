@@ -28,6 +28,7 @@ rn = include("rn.jls")
 Notes:
 - `ReactionSystem`s with non-`ReactionSystem` sub-systems (e.g. non-reaction `System`s) cannot be saved.
 - Reaction systems with components that have units cannot currently be saved.
+- Reaction systems with conservation laws set by [`set_conservationlaws`](@ref) cannot currently be saved.
 - The `ReactionSystem` is saved using *programmatic* (not DSL) format for model creation.
 """
 function save_reactionsystem(filename::String, rn::ReactionSystem;
@@ -38,6 +39,10 @@ function save_reactionsystem(filename::String, rn::ReactionSystem;
         error("Serialization of ReactionSystems with tstops is not yet supported. " *
               "Please remove tstops before saving, or track " *
               "https://github.com/SciML/Catalyst.jl/issues for updates.")
+    end
+    if has_user_conslaws(rn)
+        error("Serialization of ReactionSystems with conservation laws set by `set_conservationlaws` is not yet supported. " *
+              "Please save the system from before `set_conservationlaws` was called, and call it again after loading.")
     end
     if !isempty(get_networkproperties(rn))
         @warn "The serialised network has cached network properties (e.g. computed conservation laws). This will not be saved as part of the network, and must be recomputed when it is loaded."

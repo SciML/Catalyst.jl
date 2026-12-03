@@ -193,7 +193,8 @@ export complexstoichmat, laplacianmat, fluxmat, massactionvector, complexoutgoin
 export incidencematgraph, linkageclasses, stronglinkageclasses,
     terminallinkageclasses, deficiency, subnetworks
 export linkagedeficiencies, isreversible, isweaklyreversible
-export conservationlaws, conservedquantities, conservedequations, conservationlaw_constants
+export conservationlaws, conservedquantities, conservedequations, conservationlaw_constants,
+    set_conservationlaws
 export satisfiesdeficiencyone, satisfiesdeficiencyzero
 export iscomplexbalanced, isdetailedbalanced, robustspecies
 

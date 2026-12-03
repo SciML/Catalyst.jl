@@ -2,6 +2,13 @@
 
 ## Unreleased (on master)
 
+- **FEATURE:** Conservation laws can now be given manually with `set_conservationlaws`, which
+  sets both the names of the conserved constants and the species to eliminate, e.g.
+  `set_conservationlaws(rs, [Etot ~ E + ES]; eliminate = [ES])` with `@parameters Etot`. The
+  given laws replace the automatically computed ones (with constants `Γ`) in
+  `conservedequations`, `conservationlaw_constants` and when converting with
+  `remove_conserved = true`. `rs` must be complete, and the returned system can't currently
+  be saved with `save_reactionsystem`.
 - **FEATURE:** Shorter ways to set reactions' physical scales in the DSL. A scale's name can be
   given on its own as reaction metadata, e.g. `k, A --> B, [Jump]` for
   `k, A --> B, [physical_scale = PhysicalScale.Jump]` (and `[ODE, description = "..."]` with

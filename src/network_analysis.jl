@@ -1065,6 +1065,7 @@ Notes:
   for the law `T ~ 2A + B`.
 - The constants are stored in `Catalyst.get_networkproperties(rs).conservedconsts`;
   `conservedconst` is not set.
+- The returned system can't be saved with [`save_reactionsystem`](@ref).
 """
 function set_conservationlaws(rs::ReactionSystem, laws::AbstractVector; eliminate = nothing)
     # `complete_check` can't be used here because it errors when a system is complete
