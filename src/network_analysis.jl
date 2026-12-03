@@ -983,7 +983,7 @@ function cache_user_conservationlaw_eqs!(rn::ReactionSystem, spec::UserConservat
     indepspecs = sts[indepidxs]
 
     # Solve `C_dep * dep = consts - C_indep * indep` for the dependent species jointly.
-    # Solved exactly, then stored as `Float64`, like the automatic path. 
+    # Solved exactly, then stored as `Float64`, like the automatic path.
     # `set_conservationlaws` has already checked that `C_dep` is invertible.
     Cdep_inv = inv(Rational{Int}.(C[:, depidxs]))
     indep_coefs = Cdep_inv * C[:, indepidxs]
@@ -1061,7 +1061,7 @@ Notes:
   is computed from the initial conditions, or can be given in the parameter map.
 - The laws are solved for the eliminated species jointly, so a law may contain several of
   them. If `eliminate` is not given, the species eliminated for the automatic laws are used.
-- [`conservedequations`](@ref) may contain `Float64` coefficients, e.g. `A ~ 0.5T - 0.5B`
+- [`conservedequations`](@ref) may contain `Float64` coefficients, e.g. `A ~ -0.5B + 0.5T`
   for the law `T ~ 2A + B`.
 - The constants are stored in `Catalyst.get_networkproperties(rs).conservedconsts`;
   `conservedconst` is not set.
@@ -1139,12 +1139,14 @@ function set_conservationlaws(rs::ReactionSystem, laws::AbstractVector; eliminat
         idxs
     end
     # The laws are solved for the eliminated species jointly, so a law may contain several of
-    # them so long as they are solvable. 
-    # Uses exact arithmetic so rounding can't hide a singular choice.
+    # them so long as they are solvable. Uses exact arithmetic so rounding can't hide a
+    # singular choice. Runs after the independence check, as dependent laws would always make
+    # `C_dep` singular and this error would misreport the cause.
     iszero(det(Rational{Int}.(C[:, depidxs]))) &&
         error("The species to eliminate, $(sps[depidxs]), can't all be solved for from the given conservation laws.")
 
-    # Tag the constants with the same metadata as the automatic `Γ`
+    # Tag the constants with the same metadata as the automatic `Γ`, so that plain
+    # `@parameters` behave like it (e.g. in `isconserved` and during initialization).
     tagged = Vector{SymbolicT}(undef, m)
     for i in 1:m
         c = unwrap(MT.setdefault(consts[i], missing))

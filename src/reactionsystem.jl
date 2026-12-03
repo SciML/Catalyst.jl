@@ -104,9 +104,11 @@ Base.@kwdef mutable struct NetworkProperties{I <: Integer, V <: SymbolicT}
     conservedeqs::Vector{Equation} = Equation[]
     """The definitions of the conserved constants in the form conserved_constant = dependent_species + ..."""
     constantdefs::Vector{Equation} = Equation[]
-    """The conserved constant symbolic vector, or a default value if not yet initialized."""
+    """The conserved constant symbolic vector, or a default value if not yet initialized (or if
+    the laws were set with `set_conservationlaws`)."""
     conservedconst::SymbolicT = __UNINITIALIZED_CONSERVED_CONSTS
-    """The conserved constants to add as parameters."""
+    """The conserved constants to add as parameters: `[Γ]` for automatically computed laws, or
+    one scalar parameter per law for laws set with `set_conservationlaws`."""
     conservedconsts::Vector{SymbolicT} = SymbolicT[]
     """Map from symbolics for each species to their index in the species vector."""
     speciesmap::Dict{V, Int} = Dict{V, Int}()

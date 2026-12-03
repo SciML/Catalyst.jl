@@ -116,7 +116,7 @@ has_user_conslaws(rs::ReactionSystem) = hasmetadata(rs, UserConservationLawsKey)
 """
     get_user_conslaws(rs::ReactionSystem)
 
-Returns the [`Catalyst.UserConservationLaws`](@ref) stored in the [`ReactionSystem`](@ref)
+Returns the `Catalyst.UserConservationLaws` stored in the [`ReactionSystem`](@ref)
 or `nothing` if no conservation laws have been set with [`set_conservationlaws`](@ref).
 """
 function get_user_conslaws(rs::ReactionSystem)
