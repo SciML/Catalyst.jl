@@ -125,6 +125,24 @@ let
     @test sol[rs.W][end] ≈ 12.0
 end
 
+# An equation for part of an array gives unknowns for the elements it uses only.
+let
+    @variables U(t)[1:3]
+    rs = complete(ReactionSystem([D(U[1:2]) ~ -U[1:2]], t; name = :rs))
+    @test issetequal(unknowns(rs), [U[1], U[2]])
+    sol = solve(ODEProblem(rs, [U[1] => 1.0, U[2] => 2.0], 1.0), Tsit5(); abstol = 1e-10,
+        reltol = 1e-10)
+    @test sol[U[1]][end] ≈ exp(-1.0)
+    @test sol[U[2]][end] ≈ 2exp(-1.0)
+end
+
+# An equation whose two sides have different sizes errors, instead of being broadcast.
+let
+    @variables a(t) b(t)
+    @test_throws "different sizes" ReactionSystem([[D(a), D(b)] ~ [-a]], t; name = :rs)
+    @test_throws "different sizes" ReactionSystem([[D(a), D(b)] ~ [-a]], t, [a, b], []; name = :rs)
+end
+
 ### Jump Problems ###
 
 # Both reactions consume `X[2]`, which starts at 1, so only one of them can occur: every

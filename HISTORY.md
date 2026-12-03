@@ -15,7 +15,8 @@
   into one equation per element when a `ReactionSystem` is created, instead of being rejected
   (as in Catalyst 17.0.3 and 17.1.0). The system is the same as one built from
   `Symbolics.scalarize(D(V) ~ -V)`, so ODE, steady-state and other conversions work, and the
-  unknowns stay scalarized.
+  unknowns stay scalarized. An equation whose two sides have different sizes now errors
+  instead of being broadcast.
 
 ## Catalyst 17.0.3
 

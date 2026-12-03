@@ -262,13 +262,18 @@ end
 
 # Splits each equation for a whole array (e.g. `D(V) ~ -V` for an array variable `V`) into one
 # equation per element (each array's in column-major order), as `scalarize_unknowns` does for
-# array unknowns. Reactions and scalar equations are kept as given.
+# array unknowns. Reactions and scalar equations are kept as given. Errors if the two sides have
+# different sizes (`Symbolics.scalarize` would broadcast one over the other).
 function scalarize_equations(eqs)
     out = CatalystEqType[]
     for eq in eqs
         if (eq isa Equation) &&
                 (symtype(unwrap(eq.lhs)) <: AbstractArray || symtype(unwrap(eq.rhs)) <: AbstractArray)
-            append!(out, vec(Symbolics.scalarize(eq)))
+            lhs, rhs = Symbolics.scalarize(eq.lhs), Symbolics.scalarize(eq.rhs)
+            if size(lhs) != size(rhs)
+                throw(ArgumentError("The two sides of the equation `$eq` have different sizes ($(size(lhs)) and $(size(rhs))), so it can't be split into one equation per element."))
+            end
+            append!(out, vec(lhs .~ rhs))
         else
             push!(out, eq)
         end
@@ -719,6 +724,10 @@ function make_ReactionSystem_internal(
     # Initialises the new unknowns and parameter vectors.
     us = OrderedSet{SymbolicT}(us_in)
     ps = OrderedSet{SymbolicT}(ps_in)
+    
+    # Splits equations for whole arrays into one equation per element before the unknowns are
+    # collected from them, so that only the elements they use become unknowns.
+    rxs_and_eqs = scalarize_equations(rxs_and_eqs)
 
     # Extracts the reactions and equations from the combined reactions + equations input vector.
     all(eq -> eq isa Union{Reaction, Equation}, rxs_and_eqs)
