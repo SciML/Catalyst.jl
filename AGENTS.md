@@ -35,8 +35,10 @@ however it was produced.
   a formatter over whole files: the codebase isn't uniformly formatted, and reformatting
   untouched code buries the real change in the diff.
 - Don't commit scratch files, plans, notes or logs. Personal agent instructions can go in a
-  `CLAUDE.md` (gitignored), which should import this file (a line `@AGENTS.md`) so Claude Code
-  still reads it.
+  `CLAUDE.md`, `CLAUDE.local.md` or `AGENTS.local.md` (all gitignored). A `CLAUDE.md` or
+  `CLAUDE.local.md` should import this file (a line `@AGENTS.md`), as Claude Code stops reading
+  `AGENTS.md` on its own once either exists. No agent reads `AGENTS.local.md` on its own, so point
+  yours at it (in Claude Code, a line `@AGENTS.local.md`).
 
 ## Code
 
