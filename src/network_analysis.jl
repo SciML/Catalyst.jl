@@ -966,6 +966,7 @@ function cache_conservationlaw_eqs!(rn::ReactionSystem, N::AbstractMatrix, col_o
     nps.conservedeqs = conservedeqs
     nps.constantdefs = constantdefs
     nps.conservedconst = constants
+    nps.conservedconsts = [constants]
 
     return nothing
 end

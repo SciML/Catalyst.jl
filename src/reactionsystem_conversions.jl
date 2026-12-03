@@ -563,7 +563,7 @@ function addconstraints!(
 
         # add the conservation constants as parameters and set their values
         ps = copy(ps)
-        push!(ps, nps.conservedconst)
+        append!(ps, nps.conservedconsts)
 
         # add the dependent species as observed. If `include_cl_as_eqs = true` add them as
         # algebraic equations instead.

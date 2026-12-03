@@ -106,6 +106,8 @@ Base.@kwdef mutable struct NetworkProperties{I <: Integer, V <: SymbolicT}
     constantdefs::Vector{Equation} = Equation[]
     """The conserved constant symbolic vector, or a default value if not yet initialized."""
     conservedconst::SymbolicT = __UNINITIALIZED_CONSERVED_CONSTS
+    """The conserved constants to add as parameters."""
+    conservedconsts::Vector{SymbolicT} = SymbolicT[]
     """Map from symbolics for each species to their index in the species vector."""
     speciesmap::Dict{V, Int} = Dict{V, Int}()
     complextorxsmap::OrderedDict{ReactionComplex{Int}, Vector{Pair{Int, Int}}} = OrderedDict{ReactionComplex{Int},Vector{Pair{Int,Int}}}()
@@ -147,6 +149,7 @@ function reset!(nps::NetworkProperties{I, V}) where {I, V}
     nps.rank = 0
     nps.nullity = 0
     nps.conservedconst = __UNINITIALIZED_CONSERVED_CONSTS
+    empty!(nps.conservedconsts)
     empty!(nps.indepspecs)
     empty!(nps.depspecs)
     empty!(nps.conservedeqs)
@@ -171,7 +174,7 @@ function reset!(nps::NetworkProperties{I, V}) where {I, V}
 end
 
 function initialized_conserved(nps::NetworkProperties)
-    return nps.conservedconst !== __UNINITIALIZED_CONSERVED_CONSTS
+    return !isempty(nps.conservedconsts)
 end
 
 ### ReactionSystem Constructor Functions ###
