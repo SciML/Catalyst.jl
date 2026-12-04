@@ -1080,7 +1080,8 @@ function set_conservationlaws(rs::ReactionSystem, laws::AbstractVector; eliminat
     n = length(sps)
 
     consts = SymbolicT[unwrap(eq.lhs) for eq in laws]
-    taken_names = Set{Symbol}(getname(s) for s in Iterators.flatten((parameters(rs), unknowns(rs))))
+    syms = Iterators.flatten((parameters(rs), unknowns(rs)))
+    taken_names = Set{Symbol}(getname(s) for s in syms)
     push!(taken_names, getname(get_iv(rs)))
     seen_names = Set{Symbol}()
     for c in consts
@@ -1134,7 +1135,8 @@ function set_conservationlaws(rs::ReactionSystem, laws::AbstractVector; eliminat
         idxs = Vector{Int}(undef, m)
         for (i, s) in enumerate(eliminate)
             idxs[i] = get(smap, unwrap(s), 0)
-            (idxs[i] == 0) && error("$s, given in `eliminate`, is not a species of the system.")
+            (idxs[i] == 0) && 
+                error("$s, given in `eliminate`, is not a species of the system.")
         end
         allunique(idxs) || error("`eliminate` contains the same species more than once.")
         idxs

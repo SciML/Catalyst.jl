@@ -15,6 +15,7 @@ conservationlaws
 conservedquantities
 conservedequations
 conservationlaw_constants
+set_conservationlaws
 steady_state_jac
 steady_state_stability
 ReactionComplexElement

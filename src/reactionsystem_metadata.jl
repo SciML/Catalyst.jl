@@ -120,5 +120,6 @@ Returns the `Catalyst.UserConservationLaws` stored in the [`ReactionSystem`](@re
 or `nothing` if no conservation laws have been set with [`set_conservationlaws`](@ref).
 """
 function get_user_conslaws(rs::ReactionSystem)
-    return getmetadata(rs, UserConservationLawsKey, nothing)::Union{Nothing, UserConservationLaws}
+    spec = getmetadata(rs, UserConservationLawsKey, nothing)
+    return spec::Union{Nothing, UserConservationLaws}
 end
