@@ -1135,7 +1135,7 @@ function set_conservationlaws(rs::ReactionSystem, laws::AbstractVector; eliminat
         idxs = Vector{Int}(undef, m)
         for (i, s) in enumerate(eliminate)
             idxs[i] = get(smap, unwrap(s), 0)
-            (idxs[i] == 0) && 
+            (idxs[i] == 0) &&
                 error("$s, given in `eliminate`, is not a species of the system.")
         end
         allunique(idxs) || error("`eliminate` contains the same species more than once.")
