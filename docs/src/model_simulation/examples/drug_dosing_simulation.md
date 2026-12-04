@@ -14,7 +14,7 @@ Pkg.add("Plots")
 </details>
 ```
   \
-  
+
 This tutorial will show how [events](@ref events) can be used to simulate drug dosing. We will use a one-compartment [pharmacokinetic](https://en.wikipedia.org/wiki/Pharmacokinetics) model, for which closed-form solutions are available. These let us check that each simulation is correct. Amounts are in mg, volumes in L, and time in hours. The parameter values are illustrative and do not describe a specific drug.
 
 ## [A single oral dose](@id drug_dosing_example_single)
@@ -74,7 +74,7 @@ hline!([C_avg]; label = "Steady state average", linestyle = :dash)
 ```
 ```@example drug_dosing
 ts = range(108.0, 120.0; length = 1001)[1:(end - 1)]
-(simulated = sum(sol(ts; idxs = :C).u) / length(ts), exact = C_avg)
+(last_interval_sample_mean = sum(sol(ts; idxs = :C).u) / length(ts), steady_state_mean = C_avg)
 ```
 
 ## [An intravenous infusion](@id drug_dosing_example_infusion)
@@ -97,5 +97,10 @@ plot(sol; idxs = :C, label = "Simulation", xguide = "Time (h)", yguide = "Concen
 ```
 Here, we use `tstops` to ensure that the solver stops exactly when the infusion ends, as otherwise the event might [not be triggered](@ref events). The highest concentration is reached at this time, and is $(R/CL)(1 - e^{-k \cdot t_{end}})$:
 ```@example drug_dosing
-(simulated = sol(t_end; idxs = :C), exact = R / CL * (1 - exp(-k * t_end)))
+C_end = R / CL * (1 - exp(-k * t_end))
+(simulated = sol(t_end; idxs = :C), exact = C_end)
+```
+After the infusion ends, the concentration decays exponentially from this peak. At $t = 24$ hours, it is $C_{end} \cdot e^{-k(24 - t_{end})}$:
+```@example drug_dosing
+(simulated = sol(24.0; idxs = :C), exact = C_end * exp(-k * (24.0 - t_end)))
 ```
