@@ -1063,8 +1063,9 @@ Notes:
   them. If `eliminate` is not given, the species eliminated for the automatic laws are used.
 - [`conservedequations`](@ref) may contain `Float64` coefficients, e.g. `A ~ -0.5B + 0.5T`
   for the law `T ~ 2A + B`.
-- The constants are stored in `Catalyst.get_networkproperties(rs).conservedconsts`;
-  `conservedconst` is not set.
+- The constants are the left-hand sides of [`conservationlaw_constants`](@ref). After
+  [`conservationlaws`](@ref) has been called, they are also stored in
+  `Catalyst.get_networkproperties(rs).conservedconsts`; `conservedconst` is not set.
 - The returned system can't be saved with [`save_reactionsystem`](@ref).
 """
 function set_conservationlaws(rs::ReactionSystem, laws::AbstractVector; eliminate = nothing)
