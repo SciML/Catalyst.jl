@@ -158,6 +158,47 @@ let
     @test issetequal(parameters(rn5), @parameters k B X)
 end
 
+# Tests that parameters declared in an `@parameters begin ... end` block can be combined with
+# parameters that are only inferred from the reactions, keeping the declared default values
+# (https://github.com/SciML/Catalyst.jl/issues/1331).
+let
+    rn1 = @reaction_network begin
+        @parameters begin
+            long_name = 25.0
+            b = 0
+            c = 0
+        end
+        a, A --> B
+        b, B --> A
+    end
+    rn2 = @reaction_network begin
+        @parameters begin
+            a = 25.0
+            b = 0
+            c = 0
+        end
+        long_name, A --> B
+        b, B --> A
+    end
+    rn3 = @reaction_network begin
+        @parameters begin
+            long_name
+            b
+            c
+        end
+        a, A --> B
+        b, B --> A
+    end
+    for rn in (rn1, rn2, rn3)
+        @test issetequal(parameters(rn), @parameters a b c long_name)
+    end
+    @test ModelingToolkitBase.getdefault(rn1.long_name) == 25.0
+    @test !ModelingToolkitBase.hasdefault(rn1.a)
+    @test ModelingToolkitBase.getdefault(rn2.a) == 25.0
+    @test !ModelingToolkitBase.hasdefault(rn2.long_name)
+    @test !any(ModelingToolkitBase.hasdefault, parameters(rn3))
+end
+
 # Test inferring with stoichiometry symbols and interpolation.
 let
     @parameters k::Int64 g::Int64 h::Int64 gg X y [isconstantspecies = true]
