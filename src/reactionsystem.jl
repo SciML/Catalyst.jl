@@ -260,6 +260,27 @@ function scalarize_unknowns(unknowns)
     return unique!(us)
 end
 
+# Splits each equation for a whole array (e.g. `D(V) ~ -V` for an array variable `V`) into one
+# equation per element (each array's in column-major order), as `scalarize_unknowns` does for
+# array unknowns. Reactions and scalar equations are kept as given. Errors if the two sides have
+# different sizes (`Symbolics.scalarize` would broadcast one over the other).
+function scalarize_equations(eqs)
+    out = CatalystEqType[]
+    for eq in eqs
+        if (eq isa Equation) &&
+                (symtype(unwrap(eq.lhs)) <: AbstractArray || symtype(unwrap(eq.rhs)) <: AbstractArray)
+            lhs, rhs = Symbolics.scalarize(eq.lhs), Symbolics.scalarize(eq.rhs)
+            if size(lhs) != size(rhs)
+                throw(ArgumentError("The two sides of the equation `$eq` have different sizes ($(size(lhs)) and $(size(rhs))), so it can't be split into one equation per element."))
+            end
+            append!(out, vec(lhs .~ rhs))
+        else
+            push!(out, eq)
+        end
+    end
+    return out
+end
+
 # Validates that tstop expressions only contain parameters and constants (no unknowns or
 # independent variable). Tstops must be computable before the solve starts, so they cannot
 # depend on dynamic state. A tstop is either a scalar (a period) or an array of time points;
@@ -528,7 +549,8 @@ function ReactionSystem(
         discrete_events = nothing,
         tstops = [],
         metadata = MT.MetadataT(),
-        disable_forbidden_symbol_check = false
+        disable_forbidden_symbol_check = false,
+        skip_scalarize_equations = false
     )
 
     # Error checks
@@ -576,9 +598,11 @@ function ReactionSystem(
     end
 
     # Handles reactions and equations. Sorts so that reactions are before equations in the equations vector.
-    eqs′ = CatalystEqType[eq for eq in eqs]
+    # `skip_scalarize_equations = true` when the equations are already scalarized (e.g. by
+    # `make_ReactionSystem_internal`), to skip a redundant pass.
+    eqs′ = skip_scalarize_equations ? CatalystEqType[eq for eq in eqs] : scalarize_equations(eqs)
     sort!(eqs′; by = eqsortby)
-    rxs = Reaction[rx for rx in eqs if rx isa Reaction]
+    rxs = Reaction[rx for rx in eqs′ if rx isa Reaction]
 
     # Additional error checks.
     if any(MT.isparameter, unknowns′)
@@ -704,6 +728,10 @@ function make_ReactionSystem_internal(
     us = OrderedSet{SymbolicT}(us_in)
     ps = OrderedSet{SymbolicT}(ps_in)
 
+    # Splits equations for whole arrays into one equation per element before the unknowns are
+    # collected from them, so that only the elements they use become unknowns.
+    rxs_and_eqs = scalarize_equations(rxs_and_eqs)
+
     # Extracts the reactions and equations from the combined reactions + equations input vector.
     all(eq -> eq isa Union{Reaction, Equation}, rxs_and_eqs)
     rxs = Reaction[eq for eq in rxs_and_eqs if eq isa Reaction]
@@ -772,7 +800,8 @@ function make_ReactionSystem_internal(
     # Note: brownians are passed as the 5th positional argument.
     return ReactionSystem(
         fulleqs, t, usv, psv, brownians; poissonians, spatial_ivs,
-        continuous_events, discrete_events, tstops, observed, jumps, kwargs...
+        continuous_events, discrete_events, tstops, observed, jumps,
+        skip_scalarize_equations = true, kwargs...
     )
 end
 
