@@ -600,7 +600,7 @@ function ReactionSystem(
     # Handles reactions and equations. Sorts so that reactions are before equations in the equations vector.
     # `skip_scalarize_equations = true` when the equations are already scalarized (e.g. by
     # `make_ReactionSystem_internal`), to skip a redundant pass.
-    eqs′ = scalarize_equations(eqs)
+    eqs′ = skip_scalarize_equations ? CatalystEqType[eq for eq in eqs] : scalarize_equations(eqs)
     sort!(eqs′; by = eqsortby)
     rxs = Reaction[rx for rx in eqs′ if rx isa Reaction]
 
