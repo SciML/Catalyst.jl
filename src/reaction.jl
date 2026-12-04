@@ -816,10 +816,13 @@ end
     assert_valid_units(rx::Reaction; info::String = "")
 
 Run strict unit validation on a [`Reaction`](@ref). Throws
-[`UnitValidationError`](@ref) if any unit inconsistency is detected.
+[`UnitValidationError`](@ref) if any unit inconsistency is detected. Otherwise, warns about
+any function whose unit couldn't be inferred (and is taken to be unitless).
 """
 function assert_valid_units(rx::Reaction; info::String = "")
     report = unit_validation_report(rx; info)
     report.valid || throw(UnitValidationError(report, info))
+    # A valid report's issues only mark functions whose unit couldn't be inferred.
+    _warn_unit_issues(report.issues)
     return nothing
 end
