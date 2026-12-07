@@ -1601,7 +1601,8 @@ let
     end
 
     # Differential equation using a forbidden variable (in the DSL).
-    @test_throws Exception @eval @reaction_network begin
+    @test_throws "Catalyst reserves the symbols" @eval @reaction_network begin
+        @variables π(t)
         @equations D(π) ~ -1
     end
 
