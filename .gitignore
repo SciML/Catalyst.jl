@@ -19,4 +19,5 @@ LocalPreferences.toml
 .planning
 .planning/*
 CLAUDE.md
-AGENTS.md
+CLAUDE.local.md
+AGENTS.local.md

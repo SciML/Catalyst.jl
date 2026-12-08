@@ -27,10 +27,11 @@ using Catalyst, JumpProcesses, OrdinaryDiffEq, Plots
 # When active, it produces protein X. Gene switching is simulated as a jump process;
 # protein dynamics are simulated as an ODE.
 rn = @reaction_network begin
-    kOn, Gi --> Ga, [physical_scale = PhysicalScale.Jump]
-    kOff, Ga --> Gi, [physical_scale = PhysicalScale.Jump]
-    p, Ga --> Ga + X, [physical_scale = PhysicalScale.ODE]
-    d, X --> 0, [physical_scale = PhysicalScale.ODE]
+    @default_physical_scale ODE
+    kOn, Gi --> Ga, [Jump]
+    kOff, Ga --> Gi, [Jump]
+    p, Ga --> Ga + X
+    d, X --> 0
 end
 
 # Create a HybridProblem and solve with an ODE solver.
@@ -117,6 +118,27 @@ plot(
     layout = (2, 1), size = (600,600)
 )
 ```
+The default scale can also be part of the model, through the `@default_physical_scale` DSL option,
+which sets the scale of the reactions that don't give one. In addition, a scale's name can be
+given on its own as reaction metadata: `[Jump]` is the same as
+`[physical_scale = PhysicalScale.Jump]`, and can be combined with other metadata (e.g.
+`[ODE, description = "production"]`). The previous model can thus be written as
+```@example hybrid_simulations_basic
+rn = @reaction_network begin
+    @default_physical_scale ODE
+    kOn, Gi --> Ga, [Jump]
+    kOff, Ga --> Gi, [Jump]
+    p, Ga --> Ga + X
+    d, X --> 0
+    (kB,kD), 2X <--> X2
+end
+hprob = HybridProblem(rn, u0, (0.0, 10.0), ps)
+nothing # hide
+```
+and needs no `default_scale` argument. The two defaults differ in when they apply:
+`@default_physical_scale` sets the reactions' scales when the network is created, while
+`default_scale` only applies, when a problem is created, to the reactions whose scale is still
+`Auto`.
 
 ## [Hybrid simulations using SDEs](@id hybrid_simulations_sdes)
 SDEs can be mixed into a hybrid simulation using `PhysicalScale.SDE`. The model below has gene switching resolved as jumps, protein production ($X$) resolved as an SDE (CLE approximation), and the remaining reactions resolved as ODEs.
