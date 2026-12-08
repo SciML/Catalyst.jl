@@ -37,19 +37,6 @@ Highlights:
 - **Shorter hybrid model notation** — a reaction's [physical scale](https://sciml.github.io/Catalyst.jl/stable/model_creation/dsl_advanced/#dsl_advanced_options_physical_scales) can be given by its name alone (e.g. `k, A --> B, [Jump]`), and `@default_physical_scale ODE` sets the scale of all reactions that don't give one.
 - **LaTeX display of SDE and jump models** — `latexify(rs; form = :sde)` displays a model's chemical Langevin equation, and `latexify(rs; form = :jump)` its jump process model (as a random time change representation).
 
-## What's new in v16
-
-**Version 16 is a breaking release.** Most breaking changes primarily affect libraries built on top of Catalyst. Please see [HISTORY.md](HISTORY.md) for the full list of breaking changes and migration guide.
-
-Highlights:
-- **ModelingToolkitBase foundation** — Without any reduction in core functionality, Catalyst now depends on [ModelingToolkitBase](https://github.com/SciML/ModelingToolkit.jl/tree/master/lib/ModelingToolkitBase) instead of ModelingToolkit, to avoid adding new, non-MIT licensed dependencies. 
-- **ModelingToolkit compatible** - Catalyst is still compatible with ModelingToolkit for users who want to leverage more powerful, but non-MIT licensed, structural simplification libraries (e.g. for Catalyst-generated DAE models).
-- **Hybrid models** — New `HybridProblem` and `hybrid_model` allow mixing ODE, SDE, and Jump reactions in a single system via per-reaction `PhysicalScale` metadata.
-- **Simplified jump API** — Create jump problems directly with `JumpProblem(rs, u0, tspan, ps)`, with no `DiscreteProblem` or `JumpInputs` intermediate.
-- **New DSL options** — `@brownians` and `@poissonians` for coupling environmental noise, `@discretes` for event-modified parameters, `@tstops` for solver time stops, and `=>` syntax for event affects.
-- **Modernized conversion API** — `ode_model`, `sde_model`, `jump_model`, and `ss_ode_model` replace the old `convert(ODESystem, rs)` pattern, and all generate ModelingToolkitBase `System`s.
-- **Unit validation** — `@unit_checks` DSL option and `validate_units`/`assert_valid_units` functions with full support for non-SI units via [DynamicQuantities.jl](https://github.com/SymbolicML/DynamicQuantities.jl) symbolic units.
-
 ## Tutorials and documentation
 
 The latest tutorials and information on using Catalyst are available in the [stable documentation](https://sciml.github.io/Catalyst.jl/stable/). The [in-development documentation](https://sciml.github.io/Catalyst.jl/dev/) describes unreleased features in the current master branch.
