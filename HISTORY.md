@@ -2,6 +2,9 @@
 
 ## Unreleased (on master)
 
+- **FEATURE:** `ReactionSystem` now automatically scalarizes whole-array equations,
+  such as `D(V) ~ -V`, into one equation per element. Both sides of the equation
+  must have the same size.
 - **FEATURE:** Shorter ways to set reactions' physical scales in the DSL. A scale's name can be
   given on its own as reaction metadata, e.g. `k, A --> B, [Jump]` for
   `k, A --> B, [physical_scale = PhysicalScale.Jump]` (and `[ODE, description = "..."]` with

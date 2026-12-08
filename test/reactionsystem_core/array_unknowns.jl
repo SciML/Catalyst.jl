@@ -94,16 +94,27 @@ let
     end
 end
 
-# Equations for whole arrays are not supported, and give an error whichever way the system is
-# built; one equation per element (here from `Symbolics.scalarize`) works.
+# Equations for whole arrays are split into one equation per element, whichever way the system
+# is built. ODE and steady-state conversions then work as for equations written per element.
 let
-    rx = Reaction(k1, nothing, [A])
-    @test_throws "for a whole array" ReactionSystem([rx, D(V) ~ -V], t; name = :rs)
-    @test_throws "for a whole array" ReactionSystem([rx, D(V) ~ -V], t, [A, V], [k1]; name = :rs)
-    @test_throws "for a whole array" @reaction_network begin
+    rx = Reaction(k1, [A], nothing)
+    rs_inferred = ReactionSystem([rx, D(V) ~ -V], t; name = :rs)
+    rs_explicit = ReactionSystem([rx, D(V) ~ -V], t, [A, V], [k1]; name = :rs)
+    rs_dsl = @reaction_network rs begin
         @variables V(t)[1:2]
         @equations D(V) ~ -V
-        k1, 0 --> A
+        k1, A --> 0
+    end
+    for rs in (complete(rs_inferred), complete(rs_explicit), rs_dsl)
+        @test !any(is_array_symbolic, unknowns(rs))
+        @test issetequal(unknowns(rs), [A, V[1], V[2]])
+        @test length(equations(rs)) == 3
+        @test issetequal(equations(rs), [rx, D(V[1]) ~ -V[1], D(V[2]) ~ -V[2]])
+        u0 = [A => 1.0, V => [1.0, 2.0]]
+        sol = solve(ODEProblem(rs, u0, 1.0, [k1 => 1.0]), Tsit5(); abstol = 1e-10, reltol = 1e-10)
+        @test sol[rs.V][end] ≈ [exp(-1.0), 2exp(-1.0)]
+        @test sol[rs.A][end] ≈ exp(-1.0)
+        @test NonlinearProblem(rs, u0, [k1 => 1.0]) isa NonlinearProblem
     end
 
     rs = complete(ReactionSystem([rx; Symbolics.scalarize(D(V) ~ -V); D(W) ~ 1], t;
@@ -113,6 +124,26 @@ let
         Tsit5(); abstol = 1e-10, reltol = 1e-10)
     @test sol[rs.V][end] ≈ [exp(-2.0), 2exp(-2.0)]
     @test sol[rs.W][end] ≈ 12.0
+end
+
+# An equation for part of an array gives unknowns for the elements it uses only.
+let
+    @variables U(t)[1:3]
+    rs = complete(ReactionSystem([D(U[1:2]) ~ -U[1:2]], t; name = :rs))
+    @test issetequal(unknowns(rs), [U[1], U[2]])
+    @test length(equations(rs)) == 2
+    @test issetequal(equations(rs), [D(U[1]) ~ -U[1], D(U[2]) ~ -U[2]])
+    sol = solve(ODEProblem(rs, [U[1] => 1.0, U[2] => 2.0], 1.0), Tsit5(); abstol = 1e-10,
+        reltol = 1e-10)
+    @test sol[U[1]][end] ≈ exp(-1.0)
+    @test sol[U[2]][end] ≈ 2exp(-1.0)
+end
+
+# An equation whose two sides have different sizes errors, instead of being broadcast.
+let
+    @variables a(t) b(t)
+    @test_throws "different sizes" ReactionSystem([[D(a), D(b)] ~ [-a]], t; name = :rs)
+    @test_throws "different sizes" ReactionSystem([[D(a), D(b)] ~ [-a]], t, [a, b], []; name = :rs)
 end
 
 ### Jump Problems ###
