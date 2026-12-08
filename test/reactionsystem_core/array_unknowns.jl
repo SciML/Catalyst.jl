@@ -109,6 +109,7 @@ let
         @test !any(is_array_symbolic, unknowns(rs))
         @test issetequal(unknowns(rs), [A, V[1], V[2]])
         @test length(equations(rs)) == 3
+        @test issetequal(equations(rs), [rx, D(V[1]) ~ -V[1], D(V[2]) ~ -V[2]])
         u0 = [A => 1.0, V => [1.0, 2.0]]
         sol = solve(ODEProblem(rs, u0, 1.0, [k1 => 1.0]), Tsit5(); abstol = 1e-10, reltol = 1e-10)
         @test sol[rs.V][end] ≈ [exp(-1.0), 2exp(-1.0)]
@@ -130,6 +131,8 @@ let
     @variables U(t)[1:3]
     rs = complete(ReactionSystem([D(U[1:2]) ~ -U[1:2]], t; name = :rs))
     @test issetequal(unknowns(rs), [U[1], U[2]])
+    @test length(equations(rs)) == 2
+    @test issetequal(equations(rs), [D(U[1]) ~ -U[1], D(U[2]) ~ -U[2]])
     sol = solve(ODEProblem(rs, [U[1] => 1.0, U[2] => 2.0], 1.0), Tsit5(); abstol = 1e-10,
         reltol = 1e-10)
     @test sol[U[1]][end] ≈ exp(-1.0)

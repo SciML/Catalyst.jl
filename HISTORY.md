@@ -2,6 +2,9 @@
 
 ## Unreleased (on master)
 
+- **FEATURE:** `ReactionSystem` now automatically scalarizes whole-array equations,
+  such as `D(V) ~ -V`, into one equation per element. Both sides of the equation
+  must have the same size.
 - **FEATURE:** Shorter ways to set reactions' physical scales in the DSL. A scale's name can be
   given on its own as reaction metadata, e.g. `k, A --> B, [Jump]` for
   `k, A --> B, [physical_scale = PhysicalScale.Jump]` (and `[ODE, description = "..."]` with
@@ -24,12 +27,6 @@
   `save_reactionsystem` in Catalyst 17.0.3 or earlier, now errors. Use the system from before
   `complete` is called on it instead, e.g. one created with `@network_component` (in a saved
   file, delete the subsystem's `complete(rs)` line; the error message says which one).
-- Equations for a whole array, such as `D(V) ~ -V` for an array variable `V`, are now split
-  into one equation per element when a `ReactionSystem` is created, instead of being rejected
-  (as in Catalyst 17.0.3 and 17.1.0). The system is the same as one built from
-  `Symbolics.scalarize(D(V) ~ -V)`, so ODE, steady-state and other conversions work, and the
-  unknowns stay scalarized. An equation whose two sides have different sizes now errors
-  instead of being broadcast.
 
 ## Catalyst 17.0.3
 
