@@ -16,6 +16,14 @@
   of inverse time, and affect equations must be unit consistent. `MassActionJump`s are still
   not checked. A system with `unit_checks = true` whose jumps have inconsistent units, which
   used to be accepted, now errors; correct the jumps' units.
+- **BUGFIX:** `latexify` of a `ReactionSystem` (and so displaying a model, e.g. in a notebook),
+  `hc_steady_states`, and `Catalyst.expand_registered_functions` no longer clear the system's
+  cached network properties. This emptied results computed earlier by functions such as
+  `speciesmap`, `reactioncomplexes`, and `linkageclasses` (#1626).
+- **BUGFIX:** The system returned by `balance_system` no longer shares the input system's cached
+  network properties. If they had been computed for the input first, the balanced system
+  returned the input's (unbalanced) properties, e.g. its `netstoichmat`, and recomputing them
+  for the balanced system changed those of the input.
 
 ## Catalyst 17.1
 - **BUGFIX, TECHNICALLY BREAKING:** The `ReactionSystem` constructor now errors when a

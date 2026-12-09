@@ -384,7 +384,7 @@ not to apply `balance_system` to non-flattened systems.
 function balance_system(rs::ReactionSystem)
     @set! rs.eqs = CatalystEqType[get_balanced_reaction(eq) for eq in get_eqs(rs)]
     @set! rs.rxs = [get_balanced_reaction(rx) for rx in get_rxs(rs)]
-    return rs
+    return with_new_networkproperties(rs)
 end
 
 # Selects a balanced version of an input reaction. Handles potential problems when there are no,
