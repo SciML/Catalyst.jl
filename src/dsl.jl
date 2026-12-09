@@ -642,7 +642,7 @@ function get_rxexpr(rx::DSLReaction)
     rx_constructor = :(
         Reaction(
             $rate, $subs_init, $prod_init, $subs_stoich_init,
-            $prod_stoich_init; metadata = $(rx.metadata), unit_checks = _unit_checks
+            $prod_stoich_init; metadata = $(rx.metadata)
         )
     )
 
@@ -1292,12 +1292,10 @@ function make_reaction(ex::Expr)
     iv = :($(DEFAULT_IV_SYM) = default_t())
 
     # Returns a rephrased expression which generates the `Reaction`.
-    # _unit_checks is defined here so that get_rxexpr's generated code can reference it.
     return quote
         $pexprs
         $iv
         $spexprs
-        _unit_checks = false
         $rxexpr
     end
 end
