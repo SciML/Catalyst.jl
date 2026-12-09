@@ -26,18 +26,18 @@ The $k$th chemical reaction is given by
 ```
 with $\alpha^k = (\alpha_1^k,\dots,\alpha_M^k)$ its substrate stoichiometry vector, $\beta^k = (\beta_1^k,\dots,\beta_M^k)$ its product stoichiometry vector, and $\nu^k = \beta^k - \alpha^k$ its net stoichiometry vector. $\nu^k$ corresponds to the change in $\mathbf{X}(t)$ when reaction $k$ occurs, i.e. $\mathbf{X}(t) \to \mathbf{X}(t) + \nu^k$. Along with the stoichiometry vectors, we assume each reaction has a reaction rate law (ODEs/SDEs) or propensity (jump process) function, $a_k(\mathbf{X}(t),t)$.
 
-As explained in [the Catalyst introduction](@ref introduction_to_catalyst), for a mass action reaction where the preceding reaction has a fixed rate constant, $k$, this function would be the rate law
+As explained in [the Catalyst introduction](@ref introduction_to_catalyst), for a mass action reaction where the preceding reaction has a fixed rate constant, $\kappa_k$, this function would be the rate law
 ```math
-a_k(\mathbf{X}(t)) = k \prod_{m=1}^M \frac{(X_m(t))^{\alpha_m^k}}{\alpha_m^k!},
+a_k(\mathbf{X}(t)) = \kappa_k \prod_{m=1}^M \frac{(X_m(t))^{\alpha_m^k}}{\alpha_m^k!},
 ```
 for RRE ODE and CLE SDE models, and the propensity function
 ```math
-a_k(\mathbf{X}(t)) = k \prod_{m=1}^M \frac{X_m(t) (X_m(t)-1) \dots (X_m(t)-\alpha_m^k+1)}{\alpha_m^k!},
+a_k(\mathbf{X}(t)) = \kappa_k \prod_{m=1}^M \frac{X_m(t) (X_m(t)-1) \dots (X_m(t)-\alpha_m^k+1)}{\alpha_m^k!},
 ```
 for stochastic chemical kinetics jump process models.
 
 ### Rate Law vs. Propensity Example:
-For the reaction $2A + B \overset{k}{\to} 3 C$ we would have
+For the reaction $2A + B \overset{\kappa}{\to} 3 C$ we would have
 ```math
 \mathbf{X}(t) = (A(t), B(t), C(t))
 ```
@@ -45,11 +45,11 @@ with $\alpha_1 = 2$, $\alpha_2 = 1$, $\alpha_3 = 0$, $\beta_1 = 0$, $\beta_2 =
 0$, $\beta_3 = 3$, $\nu_1 = -2$, $\nu_2 = -1$, and $\nu_3 = 3$. For an ODE/SDE
 model we would have the rate law
 ```math
-a(\mathbf{X}(t)) = \frac{k}{2} A^2 B
+a(\mathbf{X}(t)) = \frac{\kappa}{2} A^2 B
 ```
 while for a jump process model we would have the propensity function
 ```math
-a(\mathbf{X}(t)) = \frac{k}{2} A (A-1) B.
+a(\mathbf{X}(t)) = \frac{\kappa}{2} A (A-1) B.
 ```
 
 Note, if the combinatoric factors are already included in one's rate constants,
@@ -66,11 +66,11 @@ oprob = ODEProblem(rn, ...; combinatoric_ratelaws = false)
 ```
 In this case our ODE/SDE rate law would be
 ```math
-a(\mathbf{X}(t)) = k A^2 B
+a(\mathbf{X}(t)) = \kappa A^2 B
 ```
 while the jump process propensity function is
 ```math
-a(\mathbf{X}(t)) = k A (A-1) B.
+a(\mathbf{X}(t)) = \kappa A (A-1) B.
 ```
 One can also specify during system construction that by default combinatoric
 scalings should be disabled, i.e.
@@ -79,7 +79,7 @@ using Catalyst
 using Latexify # hide
 rn = @reaction_network begin
     @combinatoric_ratelaws false
-    k, 3A + 2B --> A + 3D
+    κ, 3A + 2B --> A + 3D
 end
 osys = ode_model(rn)
 latexify(rn; form = :ode, math_delimiters = true) # hide
@@ -101,9 +101,9 @@ Let's see the generated ODEs for the following network
 ```@example math_examples
 using Catalyst, ModelingToolkitBase, Latexify
 rn = @reaction_network begin
-    k₁, 2A + B --> 3C
-    k₂, A --> 0
-    k₃, 0 --> A
+    κ₁, 2A + B --> 3C
+    κ₂, A --> 0
+    κ₃, 0 --> A
 end
 osys = ode_model(rn)
 latexify(rn; form = :ode, math_delimiters = true) # hide
@@ -125,9 +125,9 @@ where each $\mathcal{W}_k(t)$ represents an independent, standard Brownian Motio
 Consider the same network as above,
 ```julia
 rn = @reaction_network begin
-    k₁, 2A + B --> 3C
-    k₂, A --> 0
-    k₃, 0 --> A
+    κ₁, 2A + B --> 3C
+    κ₂, A --> 0
+    κ₃, 0 --> A
 end
 ```
 We obtain the CLE SDEs
@@ -152,9 +152,9 @@ While Catalyst does not currently support generating and solving for $P(\mathbf{
 Consider the same network as above,
 ```julia
 rn = @reaction_network begin
-    k₁, 2A + B --> 3C
-    k₂, A --> 0
-    k₃, 0 --> A
+    κ₁, 2A + B --> 3C
+    κ₂, A --> 0
+    κ₃, 0 --> A
 end
 ```
 The time change process representation would be
@@ -164,17 +164,17 @@ latexify(rn; form = :jump, math_delimiters = true) # hide
 while the CME would be the coupled (infinite) system of ODEs over all realizable values of the non-negative integers $a$, $b$, and $c$ given by
 ```math
 \begin{align*}
-\frac{dP}{dt}(a,b,c,t) &= \left[\tfrac{k_1}{2} (a+2) (a+1) (b+1) P(a+2,b+1,c-3,t) - \tfrac{k_1}{2} a (a-1) b P(a,b,c,t)\right] \\
-&\phantom{=} + \left[k_2 (a+1) P(a+1,b,c,t) - k_2 a P(a,b,c,t)\right] \\
-&\phantom{=} + \left[k_3 P(a-1,b,c,t) - k_3 P(a,b,c,t)\right].
+\frac{dP}{dt}(a,b,c,t) &= \left[\tfrac{\kappa_1}{2} (a+2) (a+1) (b+1) P(a+2,b+1,c-3,t) - \tfrac{\kappa_1}{2} a (a-1) b P(a,b,c,t)\right] \\
+&\phantom{=} + \left[\kappa_2 (a+1) P(a+1,b,c,t) - \kappa_2 a P(a,b,c,t)\right] \\
+&\phantom{=} + \left[\kappa_3 P(a-1,b,c,t) - \kappa_3 P(a,b,c,t)\right].
 \end{align*}
 ```
 If we initially have $A(0) = a_0$, $B(0) = b_0$, and $C(0) = c_0$ then we would have one ODE for each of possible state $(a,b,c)$ where $a \in \{0,1,\dots\}$ (i.e. $a$ can be any non-negative integer), $b \in \{0,1,\dots,b_0\}$, and $c \in \{c_0, c_0 + 1,\dots, c_0 + 3 b_0\}$. Other initial conditions would lead to different possible ranges for $a$, $b$, and $c$.
 
 ## [Hybrid Models](@id math_models_in_catalyst_hybrid)
-In [hybrid models](@ref hybrid_simulations), each reaction is represented in one of the three ways above, as set by its [physical scale](@ref dsl_advanced_options_physical_scales): through the RRE ODEs, through the CLE SDEs, or as a jump process. Let $\mathcal{K}_{\text{ODE}}$, $\mathcal{K}_{\text{SDE}}$, and $\mathcal{K}_{\text{Jump}}$ denote the sets of reactions represented through ODEs, SDEs, and jumps, respectively. Since hybrid models use both the rate laws of their ODE and SDE reactions and the propensities of their jump reactions, we here denote the rate law of reaction $k$ by $a_k$ and its propensity by $\tilde{a}_k$. For a mass action reaction with rate constant $k$ these are
+In [hybrid models](@ref hybrid_simulations), each reaction is represented in one of the three ways above, as set by its [physical scale](@ref dsl_advanced_options_physical_scales): through the RRE ODEs, through the CLE SDEs, or as a jump process. Let $\mathcal{K}_{\text{ODE}}$, $\mathcal{K}_{\text{SDE}}$, and $\mathcal{K}_{\text{Jump}}$ denote the sets of reactions represented through ODEs, SDEs, and jumps, respectively. Since hybrid models use both the rate laws of their ODE and SDE reactions and the propensities of their jump reactions, we here denote the rate law of reaction $k$ by $a_k$ and its propensity by $\tilde{a}_k$. For a mass action reaction with rate constant $\kappa_k$ these are
 ```math
-a_k(\mathbf{X}(t)) = k \prod_{m=1}^M \frac{(X_m(t))^{\alpha_m^k}}{\alpha_m^k!}, \qquad \tilde{a}_k(\mathbf{X}(t)) = k \prod_{m=1}^M \frac{X_m(t) (X_m(t)-1) \dots (X_m(t)-\alpha_m^k+1)}{\alpha_m^k!},
+a_k(\mathbf{X}(t)) = \kappa_k \prod_{m=1}^M \frac{(X_m(t))^{\alpha_m^k}}{\alpha_m^k!}, \qquad \tilde{a}_k(\mathbf{X}(t)) = \kappa_k \prod_{m=1}^M \frac{X_m(t) (X_m(t)-1) \dots (X_m(t)-\alpha_m^k+1)}{\alpha_m^k!},
 ```
 which only differ for reactions with a substrate stoichiometry greater than one. The hybrid models Catalyst creates then correspond to the coupled system
 ```math
@@ -189,22 +189,22 @@ where, as before, the $\mathcal{W}_k(t)$ are independent, standard Brownian Moti
 Consider a gene that switches between an inactive ($G_i$) and an active ($G_a$) state, simulated as jumps. When active, the gene produces a protein ($X$), with the production simulated through the CLE and the protein's degradation through the RRE ODE:
 ```@example math_examples
 rn = @reaction_network begin
-    (k₁, k₂), Gᵢ <--> Gₐ, ([Jump], [Jump])
-    k₃, Gₐ --> Gₐ + X, [SDE]
-    k₄, X --> 0, [ODE]
+    (κ₁, κ₂), Gᵢ <--> Gₐ, ([Jump], [Jump])
+    κ₃, Gₐ --> Gₐ + X, [SDE]
+    κ₄, X --> 0, [ODE]
 end
 ```
 Numbering the reactions in the order they are listed, the hybrid model is
 ```math
 \begin{align*}
-G_i(t) &= G_i(0) - \mathcal{R}_1\left( \int_0^t k_1 G_i(s') \, ds' \right) + \mathcal{R}_2\left( \int_0^t k_2 G_a(s') \, ds' \right) \\
-G_a(t) &= G_a(0) + \mathcal{R}_1\left( \int_0^t k_1 G_i(s') \, ds' \right) - \mathcal{R}_2\left( \int_0^t k_2 G_a(s') \, ds' \right) \\
-X(t) &= X(0) + \int_0^t \left( k_3 G_a(s') - k_4 X(s') \right) ds' + \int_0^t \sqrt{k_3 G_a(s')} \, d\mathcal{W}_3(s').
+G_i(t) &= G_i(0) - \mathcal{R}_1\left( \int_0^t \kappa_1 G_i(s') \, ds' \right) + \mathcal{R}_2\left( \int_0^t \kappa_2 G_a(s') \, ds' \right) \\
+G_a(t) &= G_a(0) + \mathcal{R}_1\left( \int_0^t \kappa_1 G_i(s') \, ds' \right) - \mathcal{R}_2\left( \int_0^t \kappa_2 G_a(s') \, ds' \right) \\
+X(t) &= X(0) + \int_0^t \left( \kappa_3 G_a(s') - \kappa_4 X(s') \right) ds' + \int_0^t \sqrt{\kappa_3 G_a(s')} \, d\mathcal{W}_3(s').
 \end{align*}
 ```
-As all the reactions are first order, each reaction's propensity equals its rate law, e.g. the propensities of the two jump reactions are $\tilde{a}_1(\mathbf{X}(t)) = k_1 G_i(t)$ and $\tilde{a}_2(\mathbf{X}(t)) = k_2 G_a(t)$. The gene's state changes only through jumps, so $G_i$ and $G_a$ stay integer valued, while $X$ changes continuously. In differential form, the equation for $X$ is the SDE
+As all the reactions are first order, each reaction's propensity equals its rate law, e.g. the propensities of the two jump reactions are $\tilde{a}_1(\mathbf{X}(t)) = \kappa_1 G_i(t)$ and $\tilde{a}_2(\mathbf{X}(t)) = \kappa_2 G_a(t)$. The gene's state changes only through jumps, so $G_i$ and $G_a$ stay integer valued, while $X$ changes continuously. In differential form, the equation for $X$ is the SDE
 ```math
-dX(t) = \left( k_3 G_a(t) - k_4 X(t) \right) dt + \sqrt{k_3 G_a(t)} \, d\mathcal{W}_3(t),
+dX(t) = \left( \kappa_3 G_a(t) - \kappa_4 X(t) \right) dt + \sqrt{\kappa_3 G_a(t)} \, d\mathcal{W}_3(t),
 ```
 whose coefficients change whenever the gene switches. Here, the jump propensities only depend on species that change through jumps, so they are constant between jumps. If a jump reaction's propensity instead depended on a species changed by ODE or SDE reactions (e.g. if $X$ repressed the gene's activation), it would change continuously between jumps, and Catalyst would then simulate that reaction as a `VariableRateJump`.
 
@@ -216,23 +216,23 @@ hprob = HybridProblem(rn, u0, tspan, ps; use_jump_ratelaws = true)
 makes the ODE and SDE reactions use their propensities too, giving for SDE reactions the CLE as derived from the chemical master equation when species are measured in numbers of molecules. This only changes reactions with a substrate stoichiometry greater than one. For example, consider a species $A$ that can form three different dimers, with each dimerization reaction represented in a different way:
 ```@example math_examples
 rn = @reaction_network begin
-    k₁, 2A --> B, [Jump]
-    k₂, 2A --> C, [SDE]
-    k₃, 2A --> D, [ODE]
+    κ₁, 2A --> B, [Jump]
+    κ₂, 2A --> C, [SDE]
+    κ₃, 2A --> D, [ODE]
 end
 ```
 By default, the equation for $A$ in the hybrid model is
 ```math
 \begin{aligned}
-A(t) = A(0) &- 2 \mathcal{R}_1\left( \int_0^t \frac{k_1}{2} A(s') \left( A(s') - 1 \right) ds' \right) - 2 \int_0^t \left( \frac{k_2}{2} A(s')^2 + \frac{k_3}{2} A(s')^2 \right) ds' \\
-&- 2 \int_0^t \sqrt{\frac{k_2}{2} A(s')^2} \, d\mathcal{W}_2(s'),
+A(t) = A(0) &- 2 \mathcal{R}_1\left( \int_0^t \frac{\kappa_1}{2} A(s') \left( A(s') - 1 \right) ds' \right) - 2 \int_0^t \left( \frac{\kappa_2}{2} A(s')^2 + \frac{\kappa_3}{2} A(s')^2 \right) ds' \\
+&- 2 \int_0^t \sqrt{\frac{\kappa_2}{2} A(s')^2} \, d\mathcal{W}_2(s'),
 \end{aligned}
 ```
 while with `use_jump_ratelaws = true` it is
 ```math
 \begin{aligned}
-A(t) = A(0) &- 2 \mathcal{R}_1\left( \int_0^t \frac{k_1}{2} A(s') \left( A(s') - 1 \right) ds' \right) - 2 \int_0^t \left( \frac{k_2}{2} A(s') \left( A(s') - 1 \right) + \frac{k_3}{2} A(s') \left( A(s') - 1 \right) \right) ds' \\
-&- 2 \int_0^t \sqrt{\frac{k_2}{2} A(s') \left( A(s') - 1 \right)} \, d\mathcal{W}_2(s').
+A(t) = A(0) &- 2 \mathcal{R}_1\left( \int_0^t \frac{\kappa_1}{2} A(s') \left( A(s') - 1 \right) ds' \right) - 2 \int_0^t \left( \frac{\kappa_2}{2} A(s') \left( A(s') - 1 \right) + \frac{\kappa_3}{2} A(s') \left( A(s') - 1 \right) \right) ds' \\
+&- 2 \int_0^t \sqrt{\frac{\kappa_2}{2} A(s') \left( A(s') - 1 \right)} \, d\mathcal{W}_2(s').
 \end{aligned}
 ```
 The jump reaction's term is the same in both, while the ODE and SDE reactions' terms change from $A^2$ to $A (A-1)$. (As the propensity of the jump reaction depends on $A$, which also changes through the ODE and SDE reactions, Catalyst simulates it as a `VariableRateJump`.)
