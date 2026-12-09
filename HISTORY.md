@@ -2,6 +2,8 @@
 
 ## Unreleased (on master)
 
+## 17.2
+
 - **FEATURE:** `ReactionSystem` now automatically scalarizes whole-array equations,
   such as `D(V) ~ -V`, into one equation per element. Both sides of the equation
   must have the same size.
@@ -26,6 +28,7 @@
   for the balanced system changed those of the input.
 
 ## Catalyst 17.1
+
 - **BUGFIX, TECHNICALLY BREAKING:** The `ReactionSystem` constructor now errors when a
   completed system (e.g. one created by `@reaction_network`) is given as a subsystem through
   `systems`, as `compose` and `extend` already did. Such hierarchies were never supported: a
