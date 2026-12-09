@@ -72,8 +72,9 @@ expand_registered_functions(in)
 Takes an expression, and expands registered function expressions. E.g. `mm(X,v,K)` is replaced
 with v*X/(X+K). Currently supported functions: `mm`, `mmr`, `hill`, `hillr`, and `hillar`. Can
 be applied to a reaction system, a reaction, an equation, or a symbolic expression. The input
-is not modified, while an output with any functions expanded is returned. If applied to a 
-reaction system model, any cached network properties are reset.
+is not modified, while an output with any functions expanded is returned. If applied to a
+reaction system model, the returned system has its own, empty cache of network properties (the
+input's cached network properties are not changed).
 """
 function expand_registered_functions(expr)
     if hasnode(is_catalyst_function, expr)
@@ -153,6 +154,5 @@ function expand_registered_functions(rs::ReactionSystem)
     if !isempty(MT.get_discrete_events(rs))
         @set! rs.discrete_events = Catalyst.expand_registered_functions(MT.get_discrete_events(rs))
     end
-    reset_networkproperties!(rs)
-    return rs
+    return with_new_networkproperties(rs)
 end

@@ -1473,6 +1473,13 @@ function reset_networkproperties!(rn::ReactionSystem)
     return nothing
 end
 
+# Returns `rn` with a new, empty cache of network properties. A system copied with `@set!`
+# otherwise shares the original's cache, so computing or resetting the properties of one would
+# change those of the other (#1626).
+function with_new_networkproperties(rn::ReactionSystem)
+    return @set rn.networkproperties = typeof(get_networkproperties(rn))()
+end
+
 """
     dependents(rx, network)
 

@@ -180,6 +180,31 @@ let
     @test isequal(last(Catalyst.get_eqs(rs_expanded_funcs)).lhs, v*V/(V + K))
 end
 
+# Checks that `expand_registered_functions` gives the expanded system its own cache of network
+# properties, leaving the original's cache, and results computed from it, unchanged (#1626).
+let
+    rn = @reaction_network begin
+        (mm(X, v, K), b), 0 <--> X
+        k, X --> X + Z
+    end
+    smap = speciesmap(rn)
+    cmplxs, _ = reactioncomplexes(rn)
+    lcs = linkageclasses(rn)
+    rn_expanded = Catalyst.expand_registered_functions(rn)
+    @test (length(smap), length(cmplxs), length(lcs)) == (2, 3, 1)
+    @test !isempty(Catalyst.get_networkproperties(rn))
+    @test speciesmap(rn) === smap
+    @test isempty(Catalyst.get_networkproperties(rn_expanded))
+
+    # The expanded system computes its own properties, and resetting them doesn't affect the
+    # original.
+    @test isequal(speciesmap(rn_expanded), smap)
+    @test netstoichmat(rn_expanded) == netstoichmat(rn)
+    Catalyst.reset_networkproperties!(rn_expanded)
+    @test (length(smap), length(cmplxs), length(lcs)) == (2, 3, 1)
+    @test !isempty(Catalyst.get_networkproperties(rn))
+end
+
 # Tests on model with events.
 let
     # Creates a model, saves it, and creates an expanded version.
