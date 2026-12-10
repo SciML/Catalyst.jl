@@ -246,13 +246,16 @@ tspan = (0.,4.)
 nothing   # hide
 ```
 
-The corresponding Chemical Langevin Equation SDE is then
+We can use Latexify to display the corresponding Chemical Langevin Equation SDE
 
-```math
-dX(t) = \left( c_1 X\left( t \right) - c_2 X\left( t \right) + c_3 \right) dt + \sqrt{c_1 X(t)} dW_1(t) - \sqrt{c_2 X(t)} dW_2(t) + \sqrt{c_3} dW_3(t)
+```@example tut1
+latexify(bdp; form = :sde)
+latexify(bdp; form = :sde, math_delimiters = true) # hide
 ```
 
-where each $W_i(t)$ denotes an independent Brownian Motion. We can solve the CLE
+where each $\mathcal{W}_i$ denotes an independent Brownian Motion (similarly,
+`form = :jump` displays a model's jump process equations, see
+[here](@ref visualisation_latex)). We can solve the CLE
 model by creating an `SDEProblem` and solving it similarly to what we did for ODEs
 above:
 

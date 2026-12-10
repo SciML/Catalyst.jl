@@ -13,7 +13,7 @@
 [![SciML Code Style](https://img.shields.io/static/v1?label=code%20style&message=SciML&color=9558b2&labelColor=389826)](https://github.com/SciML/SciMLStyle)
 [![Citation](https://img.shields.io/badge/Publication-389826)](https://journals.plos.org/ploscompbiol/article?id=10.1371/journal.pcbi.1011530)
 
-Catalyst.jl is a symbolic modeling package for analysis and high-performance simulation of chemical reaction networks and related dynamical systems. Models can be specified using an intuitive [domain-specific language (DSL)](https://sciml.github.io/Catalyst.jl/stable/model_creation/dsl_basics/) or constructed [programmatically](https://sciml.github.io/Catalyst.jl/stable/model_creation/programmatic_CRN_construction/). Catalyst supports ODE, steady-state ODE, SDE, stochastic chemical kinetics (jump), and [hybrid](https://sciml.github.io/Catalyst.jl/stable/model_simulation/simulation_introduction/) simulations, including models that couple reactions with differential equations, events, and external noise (via Brownian Motions and/or Poisson Processes).
+Catalyst.jl is a symbolic modeling package for analysis and high-performance simulation of chemical reaction networks and related dynamical systems. Models can be specified using an intuitive [domain-specific language (DSL)](https://sciml.github.io/Catalyst.jl/stable/model_creation/dsl_basics/) or constructed [programmatically](https://sciml.github.io/Catalyst.jl/stable/model_creation/programmatic_CRN_construction/). Catalyst supports ODE, steady-state ODE, SDE, stochastic chemical kinetics (jump), and [hybrid](https://sciml.github.io/Catalyst.jl/stable/model_simulation/hybrid_simulations/) simulations, including models that couple reactions with differential equations, events, and external noise (via Brownian Motions and/or Poisson Processes).
 
 Built on [ModelingToolkitBase.jl](https://github.com/SciML/ModelingToolkit.jl/tree/master/lib/ModelingToolkitBase) and [Symbolics.jl](https://github.com/JuliaSymbolics/Symbolics.jl), Catalyst leverages symbolic computation for sparsity exploitation, Jacobian construction, dependency graph analysis, and parallelism. Generated models integrate with the broader Julia and [SciML](https://sciml.ai) ecosystems for sensitivity analysis, parameter estimation, bifurcation analysis, and more.
 
@@ -29,18 +29,13 @@ Pkg.activate("catalyst_environment")
 Pkg.add("Catalyst")
 ```
 
-## What's new in v16
+## What's new in v17
 
-**Version 16 is a breaking release.** Most breaking changes primarily affect libraries built on top of Catalyst. Please see [HISTORY.md](HISTORY.md) for the full list of breaking changes and migration guide.
+**Version 17 is a breaking release**, updating Catalyst to JumpProcesses 10. For jump and hybrid simulations, the random number generator is now passed to `solve` (rather than to `JumpProblem` or `HybridProblem`), and a `JumpProblem` supports one solve at a time. Please see [HISTORY.md](HISTORY.md) for the full list of changes and how to update code.
 
 Highlights:
-- **ModelingToolkitBase foundation** — Without any reduction in core functionality, Catalyst now depends on [ModelingToolkitBase](https://github.com/SciML/ModelingToolkit.jl/tree/master/lib/ModelingToolkitBase) instead of ModelingToolkit, to avoid adding new, non-MIT licensed dependencies. 
-- **ModelingToolkit compatible** - Catalyst is still compatible with ModelingToolkit for users who want to leverage more powerful, but non-MIT licensed, structural simplification libraries (e.g. for Catalyst-generated DAE models).
-- **Hybrid models** — New `HybridProblem` and `hybrid_model` allow mixing ODE, SDE, and Jump reactions in a single system via per-reaction `PhysicalScale` metadata.
-- **Simplified jump API** — Create jump problems directly with `JumpProblem(rs, u0, tspan, ps)`, with no `DiscreteProblem` or `JumpInputs` intermediate.
-- **New DSL options** — `@brownians` and `@poissonians` for coupling environmental noise, `@discretes` for event-modified parameters, `@tstops` for solver time stops, and `=>` syntax for event affects.
-- **Modernized conversion API** — `ode_model`, `sde_model`, `jump_model`, and `ss_ode_model` replace the old `convert(ODESystem, rs)` pattern, and all generate ModelingToolkitBase `System`s.
-- **Unit validation** — `@unit_checks` DSL option and `validate_units`/`assert_valid_units` functions with full support for non-SI units via [DynamicQuantities.jl](https://github.com/SymbolicML/DynamicQuantities.jl) symbolic units.
+- **Shorter hybrid model notation** — a reaction's [physical scale](https://sciml.github.io/Catalyst.jl/stable/model_creation/dsl_advanced/#dsl_advanced_options_physical_scales) can be given by its name alone (e.g. `k, A --> B, [Jump]`), and `@default_physical_scale ODE` sets the scale of all reactions that don't give one.
+- **LaTeX display of SDE and jump models** — `latexify(rs; form = :sde)` displays a model's chemical Langevin equation, and `latexify(rs; form = :jump)` its jump process model (as a random time change representation).
 
 ## Tutorials and documentation
 
@@ -52,6 +47,7 @@ An overview of the package, its features, and comparative benchmarking (as of ve
 
 - [**DSL for reaction networks**](https://sciml.github.io/Catalyst.jl/stable/model_creation/dsl_basics/) — a readable, concise format for specifying models using chemical reaction notation.
 - [**Multiple simulation types**](https://sciml.github.io/Catalyst.jl/stable/model_simulation/simulation_introduction/) — generate and simulate ODE, steady-state ODE, SDE, jump, and hybrid models from a single `ReactionSystem`.
+- [**Hybrid models**](https://sciml.github.io/Catalyst.jl/stable/model_simulation/hybrid_simulations/) — simulate some reactions as jumps and others through ODEs or SDEs in a single model, by tagging reactions with `[Jump]`, `[ODE]`, or `[SDE]`.
 - [**Coupled models**](https://sciml.github.io/Catalyst.jl/stable/model_creation/coupled_non_crn_models/) — combine reactions with differential equations, [events](https://sciml.github.io/Catalyst.jl/stable/model_creation/events/), Brownian noise (`@brownians`), and Poisson jumps (`@poissonians`).
 - [**Network analysis**](https://sciml.github.io/Catalyst.jl/stable/network_analysis/crn_theory/) — compute linkage classes, deficiencies, reversibility, and other network properties.
 - [**Compositional modeling**](https://sciml.github.io/Catalyst.jl/stable/model_creation/compositional_modeling/) — build models hierarchically using `@network_component`, `compose`, and `extend`.
@@ -59,7 +55,7 @@ An overview of the package, its features, and comparative benchmarking (as of ve
 - [**Steady state analysis**](https://sciml.github.io/Catalyst.jl/stable/steady_state_functionality/homotopy_continuation/) — find and analyze steady states, stability, and bifurcation diagrams.
 - [**Inverse problems**](https://sciml.github.io/Catalyst.jl/stable/inverse_problems/optimization_ode_param_fitting/) — parameter estimation, sensitivity analysis, and structural identifiability.
 - [**Model I/O**](https://sciml.github.io/Catalyst.jl/stable/model_creation/model_file_loading_and_export/) — import from SBML and BioNetGen `.net` files, export to LaTeX and other formats.
-- [**Visualization**](https://sciml.github.io/Catalyst.jl/stable/model_creation/model_visualisation/) — reaction network graphs and LaTeX rendering.
+- [**Visualization**](https://sciml.github.io/Catalyst.jl/stable/model_creation/model_visualisation/) — reaction network graphs, and LaTeX rendering of a model's reactions and of its ODE, SDE (chemical Langevin), and jump process equations.
 
 ## Quick examples
 
@@ -106,6 +102,31 @@ plot(jump_sol; lw = 2)
 ```
 ![Jump simulation](docs/src/assets/readme_jump_plot.svg)
 
+#### Hybrid ODE/jump simulations
+Different reactions of a model can be simulated in different ways. Here, a gene
+switches between an inactive ($G_i$) and an active ($G_a$) state, which is
+simulated as a jump process. When active, the gene produces a protein ($X$),
+whose production and degradation are simulated through an ODE. The `[Jump]`
+metadata sets the gene switching reactions' physical scale, while
+`@default_physical_scale ODE` sets the scale of all other reactions:
+```julia
+using Catalyst, JumpProcesses, OrdinaryDiffEq, Plots
+gene_model = @reaction_network begin
+    @default_physical_scale ODE
+    (kOn,kOff), Gi <--> Ga, ([Jump], [Jump])
+    p, Ga --> Ga + X
+    d, X --> 0
+end
+u0 = [:Gi => 1, :Ga => 0, :X => 0.0]
+tspan = (0.0, 50.0)
+ps = [:kOn => 0.5, :kOff => 0.5, :p => 50.0, :d => 0.5]
+hprob = HybridProblem(gene_model, u0, tspan, ps)
+sol = solve(hprob, Tsit5())
+plot(plot(sol; idxs = :Ga, lw = 2, xguide = ""), plot(sol; idxs = :X, lw = 2);
+    layout = (2, 1), size = (600, 500))
+```
+![Hybrid simulation](docs/src/assets/readme_hybrid_plot.svg)
+
 
 #### SDE simulation with coupled equations, events, and environmental noise
 This example demonstrates several Catalyst features composing together. We model
@@ -136,15 +157,19 @@ tspan = (0.0, 20.0)
 ps = [:Vₘ => 50.0, :g => 0.3, :kₚ => 100.0, :kᵢ => 60.0, :σ => 0.5]
 sprob = SDEProblem(cell_model, u0, tspan, ps)
 ```
-This problem encodes the following stochastic differential equation model:
+Latexify can display the stochastic differential equation model this problem encodes:
+```julia
+using Latexify
+latexify(cell_model; form = :sde)
+```
 ```math
 \begin{align*}
-dG(t) &=  - \left( \frac{k_p(\sin(t)+1)}{V(t)} G(t) + \frac{k_i}{V(t)} G^P(t) \right) dt - \sqrt{\frac{k_p (\sin(t)+1)}{V(t)} G(t)} \, dW_1(t) + \sqrt{\frac{k_i}{V(t)} G^P(t)} \, dW_2(t) \\
-dG^P(t) &= \left( \frac{k_p(\sin(t)+1)}{V(t)} G(t) - \frac{k_i}{V(t)} G^P(t) \right) dt + \sqrt{\frac{k_p (\sin(t)+1)}{V(t)} G(t)} \, dW_1(t) - \sqrt{\frac{k_i}{V(t)} G^P(t)} \, dW_2(t) \\
-dV(t) &= \left(g \, G^P(t)\right) dt + \sigma \, dW(t)
+\mathrm{d}G &= \left( \frac{k_i G^P}{V} - \frac{k_p \left( 1 + \sin\mathopen{}\left( t \right) \right) G}{V} \right) \, \mathrm{d}t - \sqrt{\frac{k_p \left( 1 + \sin\mathopen{}\left( t \right) \right) G}{V}} \, \mathrm{d}\mathcal{W}_{1} + \sqrt{\frac{k_i G^P}{V}} \, \mathrm{d}\mathcal{W}_{2} \\
+\mathrm{d}G^P &= \left( \frac{k_p \left( 1 + \sin\mathopen{}\left( t \right) \right) G}{V} - \frac{k_i G^P}{V} \right) \, \mathrm{d}t + \sqrt{\frac{k_p \left( 1 + \sin\mathopen{}\left( t \right) \right) G}{V}} \, \mathrm{d}\mathcal{W}_{1} - \sqrt{\frac{k_i G^P}{V}} \, \mathrm{d}\mathcal{W}_{2} \\
+\mathrm{d}V &= g G^P \, \mathrm{d}t + \sigma \, \mathrm{d}W
 \end{align*}
 ```
-where $dW_1(t)$ and $dW_2(t)$ are the Chemical Langevin Equation noise terms from the reactions, and $dW(t)$ is an independent Brownian motion representing environmental stochasticity. Finally, we can simulate and plot the results:
+where $\mathcal{W}_1$ and $\mathcal{W}_2$ are the Chemical Langevin Equation noise terms from the reactions, and $W$ is an independent Brownian motion representing environmental stochasticity. Finally, we can simulate and plot the results:
 ```julia
 using StochasticDiffEq, Plots
 sol = solve(sprob, EM(); dt = 0.05)
@@ -156,6 +181,7 @@ Some features used here:
 - [Coupled differential equations](https://sciml.github.io/Catalyst.jl/stable/model_creation/coupled_non_crn_models/) modeled the cell volume alongside the reaction network.
 - [Events](https://sciml.github.io/Catalyst.jl/stable/model_creation/events/) triggered cell division when the volume reached a threshold.
 - [`@brownians`](https://sciml.github.io/Catalyst.jl/stable/model_creation/dsl_basics/) added environmental noise to the volume equation.
+- [Latexify](https://sciml.github.io/Catalyst.jl/stable/model_creation/model_visualisation/) displayed the model's SDEs.
 - Specific [solver and solver options](https://sciml.github.io/Catalyst.jl/stable/model_simulation/simulation_introduction/) were selected for the SDE simulation.
 - The simulation was [plotted using Plots.jl](https://sciml.github.io/Catalyst.jl/stable/model_simulation/simulation_plotting/).
 

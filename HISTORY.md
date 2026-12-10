@@ -50,14 +50,34 @@
 - **BUGFIX:** `steady_state_stability` and `steady_state_jac` now work for networks with bound
   parameters (e.g. `r` declared by `@parameters r = 2q`), for which they used to fail with an
   assertion error.
+
+## 17.2
+
+- **FEATURE:** `ReactionSystem` now automatically scalarizes whole-array equations,
+  such as `D(V) ~ -V`, into one equation per element. Both sides of the equation
+  must have the same size.
 - **FEATURE:** Shorter ways to set reactions' physical scales in the DSL. A scale's name can be
   given on its own as reaction metadata, e.g. `k, A --> B, [Jump]` for
   `k, A --> B, [physical_scale = PhysicalScale.Jump]` (and `[ODE, description = "..."]` with
   other metadata), and the new `@default_physical_scale` option (e.g.
   `@default_physical_scale ODE`) sets the scale of the reactions that don't give one. Every
   `PhysicalScale` value's name can be used this way.
+- **FEATURE, TECHNICALLY BREAKING:** Unit validation (`validate_units`, `unit_checks = true`)
+  now checks user-provided `ConstantRateJump`s and `VariableRateJump`s: rates must have units
+  of inverse time, and affect equations must be unit consistent. `MassActionJump`s are still
+  not checked. A system with `unit_checks = true` whose jumps have inconsistent units, which
+  used to be accepted, now errors; correct the jumps' units.
+- **BUGFIX:** `latexify` of a `ReactionSystem` (and so displaying a model, e.g. in a notebook),
+  `hc_steady_states`, and `Catalyst.expand_registered_functions` no longer clear the system's
+  cached network properties. This emptied results computed earlier by functions such as
+  `speciesmap`, `reactioncomplexes`, and `linkageclasses` (#1626).
+- **BUGFIX:** The system returned by `balance_system` no longer shares the input system's cached
+  network properties. If they had been computed for the input first, the balanced system
+  returned the input's (unbalanced) properties, e.g. its `netstoichmat`, and recomputing them
+  for the balanced system changed those of the input.
 
 ## Catalyst 17.1
+
 - **BUGFIX, TECHNICALLY BREAKING:** The `ReactionSystem` constructor now errors when a
   completed system (e.g. one created by `@reaction_network`) is given as a subsystem through
   `systems`, as `compose` and `extend` already did. Such hierarchies were never supported: a

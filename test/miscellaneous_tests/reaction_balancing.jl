@@ -458,6 +458,34 @@ let
     @test issetequal(rx2.prodstoich, [1, 2])
 end
 
+# Checks that the balanced system has its own cache of network properties, so properties computed
+# for the input system first are not reused for it, and vice versa (#1626).
+let
+    rs = @reaction_network begin
+        @species C(t) H(t) O(t)
+        @compounds begin
+            CH4(t) ~ C + 4H
+            O2(t) ~ 2O
+            CO2(t) ~ C + 2O
+            H2O(t) ~ 2H + O
+        end
+        1.0, CH4 + O2 --> CO2 + H2O
+    end
+    @unpack CH4, O2, CO2, H2O = rs
+    nsm = netstoichmat(rs)
+    rs_balanced = balance_system(rs)
+    nsm_balanced = netstoichmat(rs_balanced)
+    smap = speciesmap(rs)
+    smap_balanced = speciesmap(rs_balanced)
+    @test [nsm[smap[sp], 1] for sp in (CH4, O2, CO2, H2O)] == [-1, -1, 1, 1]
+    @test [nsm_balanced[smap_balanced[sp], 1] for sp in (CH4, O2, CO2, H2O)] == [-1, -2, 1, 2]
+
+    # Resetting and recomputing the balanced system's properties doesn't affect the input's.
+    Catalyst.reset_networkproperties!(rs_balanced)
+    @test netstoichmat(rs_balanced) == nsm_balanced
+    @test netstoichmat(rs) == nsm
+end
+
 # Checks for system with non-reaction equations.
 let
     # Creates an unbalanced `ReactionSystem`.

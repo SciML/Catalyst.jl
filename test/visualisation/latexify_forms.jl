@@ -203,3 +203,20 @@ let
         @test_throws ArgumentError latexify(nc; form)
     end
 end
+
+# Displaying a model doesn't change its cached network properties, or results computed from
+# them (#1626).
+let
+    rn = @reaction_network begin
+        (hill(X, v, K, n), b), 0 <--> X
+        k, X --> X + Z
+    end
+    smap = speciesmap(rn)
+    cmplxs, _ = reactioncomplexes(rn)
+    for form in (:reactions, :ode, :sde, :jump)
+        latexify(rn; form)
+    end
+    sprint(show, MIME"text/latex"(), rn)
+    @test (length(smap), length(cmplxs)) == (2, 3)
+    @test speciesmap(rn) === smap
+end

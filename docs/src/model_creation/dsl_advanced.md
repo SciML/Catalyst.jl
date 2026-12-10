@@ -475,6 +475,45 @@ Catalyst.getdescription(rx)
 
 A list of all available reaction metadata can be found [in the api](@ref api_rx_metadata).
 
+## [Setting the physical scales of reactions (hybrid models)](@id dsl_advanced_options_physical_scales)
+In [hybrid simulations](@ref hybrid_simulations), different reactions of a model are simulated in different ways, e.g. some as jumps and others through an ODE. How a reaction is simulated is set by its *physical scale*, which is given as reaction metadata. The three main scales can be given by their names alone:
+- `[ODE]`: the reaction is simulated through an ODE (the reaction rate equation). Short for `[physical_scale = PhysicalScale.ODE]`.
+- `[SDE]`: the reaction is simulated through an SDE (the chemical Langevin equation). Short for `[physical_scale = PhysicalScale.SDE]`.
+- `[Jump]`: the reaction is simulated as a jump process (stochastic chemical kinetics). Short for `[physical_scale = PhysicalScale.Jump]`.
+
+The other two scales can be given in the same way: `[VariableRateJump]` (the reaction is always simulated as a `VariableRateJump`) and `[Auto]` (the scale of reactions that don't give one, which lets Catalyst decide; `HybridProblem` simulates them as jumps by default). All scales are described in the [`PhysicalScale`](@ref) docstring. Here, we declare a model of a gene switching between an inactive ($Gi$) and active ($Ga$) state, where the switching is simulated as jumps, and the active gene's production of a protein ($X$), and the protein's degradation, through an ODE:
+```@example dsl_advanced_physical_scales
+using Catalyst # hide
+gene_model = @reaction_network begin
+    kOn, Gi --> Ga, [Jump]
+    kOff, Ga --> Gi, [Jump]
+    p, Ga --> Ga + X, [ODE, description = "Protein production"]
+    d, X --> 0, [ODE]
+end
+nothing # hide
+```
+As shown for the production reaction, a scale's name can be combined with other metadata. Like other metadata, the scales of [bundled reactions](@ref dsl_description_reaction_bundling) follow the same rules as their rates, so a bidirectional reaction is given one scale for each direction:
+```@example dsl_advanced_physical_scales
+gene_model = @reaction_network begin
+    (kOn,kOff), Gi <--> Ga, ([Jump], [Jump])
+    p, Ga --> Ga + X, [ODE]
+    d, X --> 0, [ODE]
+end
+nothing # hide
+```
+
+When most of a model's reactions use the same scale, the `@default_physical_scale` option can be used to set the scale of all reactions that don't give one. Reactions that give their own scale keep it. Here, the protein's reactions are simulated through an ODE, the model's default scale, while the gene switching is simulated as jumps:
+```@example dsl_advanced_physical_scales
+gene_model = @reaction_network begin
+    @default_physical_scale ODE
+    (kOn,kOff), Gi <--> Ga, ([Jump], [Jump])
+    p, Ga --> Ga + X
+    d, X --> 0
+end
+nothing # hide
+```
+Besides a scale's name, `@default_physical_scale` can be given e.g. `PhysicalScale.ODE`, or an [interpolated](@ref dsl_advanced_options_symbolics_and_DSL_interpolation) variable holding a scale. A default scale can also be given when a hybrid problem is created, through `HybridProblem`'s `default_scale` argument. Unlike `@default_physical_scale`, which sets the reactions' scales when the model is created, it only applies to the reactions whose scale is still `Auto`. Simulating models with mixed physical scales is described in [the hybrid simulations tutorial](@ref hybrid_simulations).
+
 ## [Working with symbolic variables and the DSL](@id dsl_advanced_options_symbolics_and_DSL)
 We have previously described how Catalyst represents its models symbolically (enabling e.g. symbolic differentiation of expressions stored in models). While Catalyst utilises this for many internal operation, these symbolic representations can also be accessed and harnessed by the user. Primarily, doing so is much easier during programmatic (as opposed to DSL-based) modelling. Indeed, the section on [programmatic modelling](@ref programmatic_CRN_construction) goes into more details about symbolic representation in models, and how these can be used. It is, however, also ways to utilise these methods during DSL-based modelling. Below we briefly describe two methods for doing so.
 

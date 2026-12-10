@@ -1,6 +1,6 @@
 # [Catalyst.jl for Reaction Network Modeling](@id doc_index)
 
-Catalyst.jl is a symbolic modeling package for analysis and high-performance simulation of chemical reaction networks and related dynamical systems. Models can be specified using an intuitive [domain-specific language (DSL)](@ref dsl_description) or constructed [programmatically](@ref programmatic_CRN_construction). Catalyst supports ODE, steady-state ODE, SDE, stochastic chemical kinetics (jump), and [hybrid](@ref simulation_intro) simulations, including models that couple reactions with differential equations, events, and external noise (via Brownian Motions and/or Poisson Processes).
+Catalyst.jl is a symbolic modeling package for analysis and high-performance simulation of chemical reaction networks and related dynamical systems. Models can be specified using an intuitive [domain-specific language (DSL)](@ref dsl_description) or constructed [programmatically](@ref programmatic_CRN_construction). Catalyst supports ODE, steady-state ODE, SDE, stochastic chemical kinetics (jump), and [hybrid](@ref hybrid_simulations) simulations, including models that couple reactions with differential equations, events, and external noise (via Brownian Motions and/or Poisson Processes).
 
 Built on [ModelingToolkitBase.jl](https://github.com/SciML/ModelingToolkit.jl/tree/master/lib/ModelingToolkitBase) and [Symbolics.jl](https://github.com/JuliaSymbolics/Symbolics.jl), Catalyst leverages symbolic computation for sparsity exploitation, Jacobian construction, dependency graph analysis, and parallelism. Generated models integrate with the broader Julia and [SciML](https://sciml.ai) ecosystems for sensitivity analysis, parameter estimation, bifurcation analysis, and more.
 
@@ -8,6 +8,7 @@ Built on [ModelingToolkitBase.jl](https://github.com/SciML/ModelingToolkit.jl/tr
 
 - [**DSL for reaction networks**](@ref dsl_description) — a readable, concise format for specifying models using chemical reaction notation.
 - [**Multiple simulation types**](@ref simulation_intro) — generate and simulate ODE, steady-state ODE, SDE, jump, and hybrid models from a single [`ReactionSystem`](@ref).
+- [**Hybrid models**](@ref hybrid_simulations) — simulate some reactions as jumps and others through ODEs or SDEs in a single model, by tagging reactions with `[Jump]`, `[ODE]`, or `[SDE]`.
 - [**Coupled models**](@ref coupled_models) — combine reactions with differential equations, [events](@ref events), Brownian noise (`@brownians`), and Poisson jumps (`@poissonians`).
 - [**Network analysis**](@ref network_analysis_structural_aspects) — compute linkage classes, deficiencies, reversibility, and other network properties.
 - [**Compositional modeling**](@ref compositional_modeling) — build models hierarchically using [`@network_component`](@ref), [`compose`](@ref), and [`extend`](@ref).
@@ -15,7 +16,7 @@ Built on [ModelingToolkitBase.jl](https://github.com/SciML/ModelingToolkit.jl/tr
 - [**Steady state analysis**](@ref homotopy_continuation) — find and analyze steady states, stability, and bifurcation diagrams.
 - [**Inverse problems**](@ref optimization_parameter_fitting) — parameter estimation, sensitivity analysis, and structural identifiability.
 - [**Model I/O**](@ref model_file_import_export) — import from SBML and BioNetGen `.net` files, export to LaTeX and other formats.
-- [**Visualization**](@ref visualisation_graphs) — reaction network graphs and LaTeX rendering.
+- [**Visualization**](@ref visualisation_graphs) — reaction network graphs, and [LaTeX rendering](@ref visualisation_latex) of a model's reactions and of its ODE, SDE (chemical Langevin), and jump process equations.
 
 ## [Ecosystem](@id doc_index_ecosystem)
 
@@ -149,6 +150,31 @@ jump_sol = solve(jprob; seed = 1234) # hide
 plot(jump_sol; lw = 2)
 ```
 
+#### [Hybrid ODE/jump simulations](@id doc_index_example_hybrid)
+Different reactions of a model can be simulated in different ways. Here, a gene
+switches between an inactive ($G_i$) and an active ($G_a$) state, which is
+simulated as a jump process. When active, the gene produces a protein ($X$),
+whose production and degradation are simulated through an ODE. The `[Jump]`
+metadata sets the gene switching reactions' [physical scale](@ref dsl_advanced_options_physical_scales),
+while `@default_physical_scale ODE` sets the scale of all other reactions:
+```@example home_hybrid_example
+using Catalyst, JumpProcesses, OrdinaryDiffEq, Plots
+gene_model = @reaction_network begin
+    @default_physical_scale ODE
+    (kOn,kOff), Gi <--> Ga, ([Jump], [Jump])
+    p, Ga --> Ga + X
+    d, X --> 0
+end
+u0 = [:Gi => 1, :Ga => 0, :X => 0.0]
+tspan = (0.0, 50.0)
+ps = [:kOn => 0.5, :kOff => 0.5, :p => 50.0, :d => 0.5]
+hprob = HybridProblem(gene_model, u0, tspan, ps)
+sol = solve(hprob, Tsit5())
+sol = solve(hprob, Tsit5(); seed = 1234) # hide
+plot(plot(sol; idxs = :Ga, lw = 2, xguide = ""), plot(sol; idxs = :X, lw = 2);
+    layout = (2, 1), size = (600, 500))
+```
+
 ## [More elaborate example](@id doc_index_elaborate_example)
 In the above example, we used basic Catalyst workflows to simulate a simple
 model. Here we instead show how various Catalyst features can compose to create
@@ -181,15 +207,13 @@ tspan = (0.0, 20.0)
 ps = [:Vₘ => 50.0, :g => 0.3, :kₚ => 100.0, :kᵢ => 60.0, :σ => 0.5]
 sprob = SDEProblem(cell_model, u0, tspan, ps)
 ```
-This problem encodes the following stochastic differential equation model:
-```math
-\begin{align*}
-dG(t) &=  - \left( \frac{k_p(\sin(t)+1)}{V(t)} G(t) + \frac{k_i}{V(t)} G^P(t) \right) dt - \sqrt{\frac{k_p (\sin(t)+1)}{V(t)} G(t)} \, dW_1(t) + \sqrt{\frac{k_i}{V(t)} G^P(t)} \, dW_2(t) \\
-dG^P(t) &= \left( \frac{k_p(\sin(t)+1)}{V(t)} G(t) - \frac{k_i}{V(t)} G^P(t) \right) dt + \sqrt{\frac{k_p (\sin(t)+1)}{V(t)} G(t)} \, dW_1(t) - \sqrt{\frac{k_i}{V(t)} G^P(t)} \, dW_2(t) \\
-dV(t) &= \left(g \, G^P(t)\right) dt + \sigma \, dW(t)
-\end{align*}
+[Latexify](@ref visualisation_latex) can display the stochastic differential equation model this problem encodes:
+```@example home_elaborate_example
+using Latexify
+latexify(cell_model; form = :sde)
+latexify(cell_model; form = :sde, math_delimiters = true) # hide
 ```
-where $dW_1(t)$ and $dW_2(t)$ are the Chemical Langevin Equation noise terms from the reactions, and $dW(t)$ is an independent Brownian motion representing environmental stochasticity. Finally, we can simulate and plot the results:
+where $\mathcal{W}_1$ and $\mathcal{W}_2$ are the Chemical Langevin Equation noise terms from the reactions, and $W$ is an independent Brownian motion representing environmental stochasticity. Finally, we can simulate and plot the results:
 ```@example home_elaborate_example
 using StochasticDiffEq, Plots
 sol = solve(sprob, EM(); dt = 0.05)
