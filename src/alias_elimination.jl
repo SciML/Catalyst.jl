@@ -67,7 +67,8 @@ end
 
 # Classifies `x`; more specific classes are checked first.
 function alias_class(x, ctx::AliasClassificationContext)
-    x in ctx.binding_keys && return AliasClass.Bound
+    # An element of a bound array parameter is bound too.
+    (x in ctx.binding_keys || array_parent(x) in ctx.binding_keys) && return AliasClass.Bound
     x in ctx.obs_lhs_set && return AliasClass.Observable
     x in ctx.brownian_set && return AliasClass.Brownian
     x in ctx.poissonian_set && return AliasClass.Poissonian
@@ -326,7 +327,11 @@ function resolve_reaction(rx::Reaction, idx, submap, res::AliasResolution)
     prods, prodstoich = merge_species_list(rx.products, rx.prodstoich, submap)
     netstoich = merge_netstoich(rx.netstoich, submap)
     if any(p -> !is_zero_stoich(last(p)), rx.netstoich) && isempty(netstoich)
-        involved = filter(sp -> haskey(submap, sp), [rx.substrates; rx.products])
+        stoich_syms = Set{SymbolicT}()
+        for st in [rx.substoich; rx.prodstoich; last.(rx.netstoich)]
+            (st isa Union{Num, SymbolicT}) && union!(stoich_syms, Symbolics.get_variables(unwrap(st)))
+        end
+        involved = filter(x -> haskey(submap, x), [rx.substrates; rx.products; collect(stoich_syms)])
         chains = unique(reduce(vcat, (alias_chain(sp, res) for sp in involved); init = Equation[]))
         new_rx = Reaction(rx.rate, subs, prods, substoich, prodstoich; only_use_rate = rx.only_use_rate)
         throw(ArgumentError("Alias $(join(("`$eq`" for eq in chains), ", ")) collapses reaction $idx, `$rx`, to `$new_rx`, which has no net change. Remove the redundant reaction or keep the species distinct."))
@@ -606,22 +611,23 @@ function alias_target(var, submap)
 end
 
 # The symbols that the input entry `var => val` gives values to once the aliases are resolved:
-# `alias_target(var)`, or, for an array with an element involved in an alias (e.g. `Z` for
-# `Z[1] ~ Y`, or `v` for `p ~ v[1]`), the targets of its elements, so that a value given to an
-# element through its array is matched with one given to it directly or through its alias.
+# `alias_target(var)`, or, for an array that is involved in an alias, or has an element that is
+# (e.g. `a` for `a ~ b`, `Z` for `Z[1] ~ Y`, or `v` for `p ~ v[1]`), the targets of its elements,
+# so that a value given to an element through its array is matched with one given to it directly
+# or through its alias.
 function value_targets(var, val, submap, aliased)
     elems = aliased_array_elements(var, val, aliased)
     elems === nothing && return (alias_target(var, submap),)
     return [alias_target(el, submap) for el in elems]
 end
 
-# The elements of the array-valued key `var` if one of them is involved in an alias and `val` is
-# an array with as many elements, and `nothing` otherwise.
+# The elements of the array-valued key `var` if it or one of its elements is involved in an alias
+# and `val` is an array with as many elements, and `nothing` otherwise.
 function aliased_array_elements(var, val, aliased)
     (isempty(aliased) || !(var isa SymbolicT) || !(val isa AbstractArray)) && return nothing
     symtype(var) <: AbstractArray || return nothing
     elems = vec(map(unwrap, Symbolics.scalarize(var)))
-    (length(elems) == length(val) && any(in(aliased), elems)) || return nothing
+    (length(elems) == length(val) && (var in aliased || any(in(aliased), elems))) || return nothing
     return elems
 end
 

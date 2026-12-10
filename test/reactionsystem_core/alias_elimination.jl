@@ -307,6 +307,20 @@ let
     @test isequal(alias_map(rs), Dict(unwrap(p) => unwrap(w[1])))
     @test_throws "is an element of the array parameter" complete(ReactionSystem(rxs, t;
         aliases = [w[1] ~ p], name = :rs))
+
+    # An element of a bound array parameter is bound too, so it can't replace a parameter.
+    @parameters u[1:2] bv[1:2] = u
+    rxs = [Reaction(p, nothing, [X]), Reaction(bv[1] + bv[2], [X], nothing)]
+    rs = ReactionSystem(rxs, t, [X], [p, bv, u]; aliases = [p ~ bv[1]], name = :rs)
+    err = try
+        complete(rs)
+        nothing
+    catch e
+        e
+    end
+    @test err isa ArgumentError
+    @test occursin("Cannot alias p", err.msg)
+    @test occursin("bv[1]", err.msg)
 end
 
 # The initial condition (or default value) of a symbol replaced by an array element can't move to
@@ -341,6 +355,19 @@ let
     @test err isa ArgumentError
     @test occursin("reaction 2", err.msg)
     @test occursin("A(t) ~ B(t)", err.msg)
+
+    # A reaction collapsed by aliasing parameters of its stoichiometry names that alias.
+    @parameters m n
+    rs = ReactionSystem([Reaction(k1, [A], [A], [m], [n])], t; aliases = [m ~ n], name = :rs)
+    err = try
+        complete(rs)
+        nothing
+    catch e
+        e
+    end
+    @test err isa ArgumentError
+    @test occursin("reaction 1", err.msg)
+    @test occursin("`m ~ n`", err.msg)
 
     rs = complete(ReactionSystem([Reaction(k1, [B], [B]), Reaction(k2, [B], [C])], t, [B, C], [k1, k2, k3];
         aliases = [k3 ~ k2], name = :rs))
@@ -538,6 +565,18 @@ let
     prob = ODEProblem(rs, [Z => [2.0, 3.0]], 1.0, [d => 1.0])
     @test prob[Y] == 2.0
     @test prob[Z[2]] == 3.0
+
+    # With a whole-array alias (`a ~ b`), a value given to an element through either name is
+    # matched with one given through the whole array of either name.
+    @parameters a[1:2] b[1:2]
+    @species S(t)
+    rxs = [Reaction(a[1] + a[2], nothing, [S]), Reaction(b[1] * b[2], [S], nothing)]
+    rs = complete(ReactionSystem(rxs, t; aliases = [a ~ b], name = :rs))
+    @test_throws ArgumentError ODEProblem(rs, [S => 1.0], 1.0, [a[1] => 11.0, b => [2.0, 3.0]])
+    @test_throws ArgumentError ODEProblem(rs, [S => 1.0], 1.0, [b => [2.0, 3.0], a[1] => 11.0])
+    @test_throws ArgumentError ODEProblem(rs, [S => 1.0], 1.0, [a => [2.0, 3.0], b[2] => 1.0])
+    @test drift_by_unknown(ODEProblem(rs, [S => 1.0], 1.0, [a => [2.0, 3.0]]))[unwrap(S)] ≈ -1.0
+    @test drift_by_unknown(ODEProblem(rs, [S => 1.0], 1.0, [b => [2.0, 3.0]]))[unwrap(S)] ≈ -1.0
 end
 
 
