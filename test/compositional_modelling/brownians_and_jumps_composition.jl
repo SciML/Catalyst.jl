@@ -638,6 +638,64 @@ let
     @test length(get_poissonians(flat)) == 1
 end
 
+# Tests that the rates of subsystem poissonians (at any depth) are namespaced when flattening,
+# both in the system's poissonians and in its equations, while the parent's own are unchanged.
+# Their rates used to keep the subsystem's own symbols, so the composed model failed to solve.
+let
+    grand = @network_component grand begin
+        @parameters μ
+        @poissonians dM(μ * Z)
+        @equations D(W) ~ -W + 2dM
+        q, Z --> 0
+    end
+    child = @network_component child begin
+        @parameters λ
+        @poissonians dN(λ * (1 + X))
+        @equations D(V) ~ -V + dN
+        k, X --> 0
+    end
+    child = compose(child, [grand])
+    parent = @network_component parent begin
+        @parameters r
+        @poissonians dP(r * Y)
+        @equations D(U) ~ -U + dP
+        p, 0 --> Y
+    end
+    rs = complete(compose(parent, [child]))
+    expected_rates = Dict(
+        Symbol("dP") => unwrap(rs.r * rs.Y),
+        Symbol("child₊dN") => unwrap(rs.child.λ * (1 + rs.child.X)),
+        Symbol("child₊grand₊dM") => unwrap(rs.child.grand.μ * rs.child.grand.Z),
+    )
+    pois = MT.poissonians(rs)
+    @test issetequal(nameof.(pois), keys(expected_rates))
+    for dN in pois
+        @test isequal(MT.getpoissonianrate(dN), expected_rates[nameof(dN)])
+    end
+    pois_in_eqs = [v for eq in equations(rs) if !(eq isa Reaction)
+                   for v in Symbolics.get_variables(eq.rhs) if MT.getpoissonianrate(v) !== nothing]
+    @test issetequal(nameof.(pois_in_eqs), keys(expected_rates))
+    for dN in pois_in_eqs
+        @test isequal(MT.getpoissonianrate(dN), expected_rates[nameof(dN)])
+    end
+
+    # The composed model simulates, with each rate using its own subsystem's parameter values:
+    # with zero rates, V and W only decay, while with high rates V and W jump.
+    u0 = [rs.Y => 0.0, rs.U => 0.0, rs.child.X => 5.0, rs.child.V => 1.0,
+        rs.child.grand.Z => 5.0, rs.child.grand.W => 1.0]
+    ps = [rs.p => 1.0, rs.r => 1.0, rs.child.k => 1.0, rs.child.grand.q => 1.0]
+    prob = HybridProblem(rs, u0, (0.0, 1.0), [ps; rs.child.λ => 0.0; rs.child.grand.μ => 0.0])
+    sol = solve(prob, Tsit5(); rng = StableRNG(1), saveat = [1.0])
+    @test sol.retcode == ReturnCode.Success
+    @test sol[rs.child.V][end] ≈ exp(-1.0) rtol = 1e-4
+    @test sol[rs.child.grand.W][end] ≈ exp(-1.0) rtol = 1e-4
+    prob = HybridProblem(rs, u0, (0.0, 1.0), [ps; rs.child.λ => 50.0; rs.child.grand.μ => 50.0])
+    sol = solve(prob, Tsit5(); rng = StableRNG(1), saveat = [1.0])
+    @test sol.retcode == ReturnCode.Success
+    @test sol[rs.child.V][end] > 5.0
+    @test sol[rs.child.grand.W][end] > 5.0
+end
+
 ### Test Poissonian Conversion Error Checks ###
 
 # Tests that ode_model errors on systems with poissonians.

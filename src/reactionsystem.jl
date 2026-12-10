@@ -1686,14 +1686,26 @@ function MT.flatten(rs::ReactionSystem; name = nameof(rs))
     isnothing(get_systems(rs)) || all(is_allowed_subsystem, get_systems(rs)) ||
         error("flattening is only supported for ReactionSystem subsystems. Use `extend` or `compose` only with other ReactionSystems.")
 
+    # ModelingToolkitBase namespaces a subsystem's poissonians, but not the symbols in their
+    # rates, so these are replaced by poissonians with namespaced rates.
+    eqs = equations(rs)
+    poissonians = MT.poissonians(rs)
+    observed = MT.observed(rs)
+    pois_subs = Dict(subsystem_poissonians_with_namespaced_rates(rs))
+    if !isempty(pois_subs)
+        eqs = CatalystEqType[eq isa Reaction ? eq : substitute(eq, pois_subs) for eq in eqs]
+        poissonians = SymbolicT[get(pois_subs, dN, dN) for dN in poissonians]
+        observed = Equation[substitute(eq, pois_subs) for eq in observed]
+    end
+
     # Note: brownians are 5th positional arg; poissonians and jumps are kwargs.
     # MT.brownians(rs), MT.poissonians(rs), and MT.jumps(rs) are recursive accessors
     # that collect from all subsystems.
     return ReactionSystem(
-        equations(rs), get_iv(rs), unknowns(rs), parameters(rs), MT.brownians(rs);
-        poissonians = MT.poissonians(rs),
+        eqs, get_iv(rs), unknowns(rs), parameters(rs), MT.brownians(rs);
+        poissonians,
         jumps = MT.jumps(rs),
-        observed = MT.observed(rs),
+        observed,
         name,
         initial_conditions = MT.initial_conditions(rs),
         checks = false,
@@ -1705,6 +1717,24 @@ function MT.flatten(rs::ReactionSystem; name = nameof(rs))
         tstops = MT.symbolic_tstops(rs),
         metadata = MT.get_metadata(rs)
     )
+end
+
+# For each poissonian of the subsystems of `sys` (at any depth), a pair mapping it, as namespaced
+# by ModelingToolkitBase (which leaves the symbols in its rate as in the subsystem), to the same
+# poissonian with the symbols in its rate namespaced too. (`namespace_expr` is not public in
+# ModelingToolkitBase.)
+function subsystem_poissonians_with_namespaced_rates(sys)
+    pairs = Pair{SymbolicT, SymbolicT}[]
+    for subsys in get_systems(sys)
+        own = [dN => dN for dN in MT.get_poissonians(subsys)]
+        for (dN, dN_fixed) in [own; subsystem_poissonians_with_namespaced_rates(subsys)]
+            new_dN = renamespace(subsys, dN_fixed)
+            rate = MT.getpoissonianrate(dN_fixed)
+            (rate === nothing) || (new_dN = MT.topoissonian(new_dN, namespace_expr(rate, subsys)))
+            push!(pairs, renamespace(subsys, dN) => new_dN)
+        end
+    end
+    return pairs
 end
 
 function complete_check(sys, method)
