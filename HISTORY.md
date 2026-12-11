@@ -2,6 +2,15 @@
 
 ## Unreleased (on master)
 
+- **FEATURE, TECHNICALLY BREAKING:** Unit validation (`validate_units`, `unit_checks = true`)
+  now checks events: the condition equations of continuous events, symbolic conditions of
+  discrete events (e.g. `X > X0`), and the equations of their affects (including
+  `affect_neg`). Functional affects and `initialize`/`finalize` affects are not checked. A
+  system with `unit_checks = true` whose events have inconsistent units, which used to be
+  accepted, now errors; correct the events' units. This includes comparing a quantity with
+  units to a plain number in a discrete event condition (e.g. `t == 2.0` when `t` has units);
+  use a parameter with the matching units instead.
+
 ## 17.2
 
 - **FEATURE:** `ReactionSystem` now automatically scalarizes whole-array equations,

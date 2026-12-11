@@ -5,7 +5,7 @@
 # Fetch packages.
 using Catalyst, DynamicQuantities, DataInterpolations, Test
 using Catalyst: catalyst_get_unit, SYM_UNITLESS, validate_units, assert_valid_units, UnitValidationError
-using ModelingToolkitBase: get_iv
+using ModelingToolkitBase: get_iv, SymbolicContinuousCallback, ImperativeAffect
 using JumpProcesses: ConstantRateJump, VariableRateJump, MassActionJump
 
 ### Public API surface tests ###
@@ -1158,4 +1158,91 @@ let
 
     @named rs = ReactionSystem(Reaction[], t; jumps = [MassActionJump(p, [N => 1], [N => -1]; scale_rates = false)])
     @test validate_units(rs)
+end
+
+
+### Events ###
+
+# Tests that valid continuous and discrete events pass. The discrete events have a periodic, a
+# preset-time and a symbolic condition.
+let
+    @independent_variables t [unit=us"s"]
+    @species X(t) [unit=us"M"]
+    @parameters k [unit=us"s^(-1)"] X0 [unit=us"M"] c [unit=us"M"]
+
+    rxs = [Reaction(k, [X], nothing)]
+    cevents = [
+        [X ~ X0] => [X ~ Pre(X) + c],
+        SymbolicContinuousCallback([X ~ 2X0], [X ~ Pre(X) + c]; affect_neg = [X ~ Pre(X) - c])
+    ]
+    devents = [2.0 => [X ~ Pre(X) + c], [1.0, 5.0] => [X ~ Pre(X) + c],
+        (X > X0) => [X ~ Pre(X) - c]]
+    @named rs = ReactionSystem(rxs, t; continuous_events = cevents, discrete_events = devents)
+    @test validate_units(rs)
+    @test_nowarn ReactionSystem(rxs, t; continuous_events = cevents, discrete_events = devents,
+        name = :rs_checked, unit_checks = true)
+end
+
+# Tests that unit issues in continuous events' conditions and affects are caught. An event
+# without its own `affect_neg` has its affect checked (and reported) only once.
+let
+    @independent_variables t [unit=us"s"]
+    @species X(t) [unit=us"M"]
+    @parameters k [unit=us"s^(-1)"] X0 [unit=us"M"] c [unit=us"M"]
+    rxs = [Reaction(k, [X], nothing)]
+
+    @named rs = ReactionSystem(rxs, t; continuous_events = [[X ~ k] => [X ~ Pre(X) + c]])
+    report = Catalyst.unit_validation_report(rs)
+    @test !report.valid
+    @test only(report.issues).kind == :equation_unit_mismatch
+    @test (@test_logs (:warn,) match_mode=:any validate_units(rs)) == false
+
+    @named rs = ReactionSystem(rxs, t; continuous_events = [[X ~ X0] => [X ~ k * Pre(X)]])
+    report = Catalyst.unit_validation_report(rs)
+    @test !report.valid
+    @test only(report.issues).kind == :equation_unit_mismatch
+    @test_throws "equation_unit_mismatch" assert_valid_units(rs)
+
+    cevent = SymbolicContinuousCallback([X ~ X0], [X ~ Pre(X) + c]; affect_neg = [X ~ k * Pre(X)])
+    @named rs = ReactionSystem(rxs, t; continuous_events = [cevent])
+    report = Catalyst.unit_validation_report(rs)
+    @test !report.valid
+    @test only(report.issues).kind == :equation_unit_mismatch
+end
+
+# Tests that unit issues in discrete events' conditions and affects are caught.
+let
+    @independent_variables t [unit=us"s"]
+    @species X(t) [unit=us"M"]
+    @parameters k [unit=us"s^(-1)"] c [unit=us"M"]
+    rxs = [Reaction(k, [X], nothing)]
+
+    @named rs = ReactionSystem(rxs, t; discrete_events = [(X > k) => [X ~ Pre(X) + c]])
+    report = Catalyst.unit_validation_report(rs)
+    @test !report.valid
+    @test only(report.issues).kind == :comparison_unit_mismatch
+    @test_throws "comparison_unit_mismatch" ReactionSystem(rxs, t;
+        discrete_events = [(X > k) => [X ~ Pre(X) + c]], name = :rs_checked, unit_checks = true)
+
+    @named rs = ReactionSystem(rxs, t; discrete_events = [2.0 => [X ~ k * Pre(X)]])
+    report = Catalyst.unit_validation_report(rs)
+    @test !report.valid
+    @test only(report.issues).kind == :equation_unit_mismatch
+end
+
+# Tests that functional affects are skipped, while the conditions of their events are still
+# checked.
+let
+    @independent_variables t [unit=us"s"]
+    @species X(t) [unit=us"M"]
+    @parameters k [unit=us"s^(-1)"]
+
+    affect = ImperativeAffect((modified, observed, ctx, integ) -> (;))
+    @named rs = ReactionSystem([Reaction(k, [X], nothing)], t;
+        continuous_events = [[X ~ k] => affect], discrete_events = [(X > k) => affect])
+    report = Catalyst.unit_validation_report(rs)
+    @test !report.valid
+    @test length(report.issues) == 2
+    @test issetequal([issue.kind for issue in report.issues],
+        [:equation_unit_mismatch, :comparison_unit_mismatch])
 end

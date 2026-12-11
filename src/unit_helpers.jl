@@ -499,6 +499,47 @@ function _validate_jump(jump::Union{ConstantRateJump, VariableRateJump}, timeuni
 end
 
 """
+    _validate_event(event; noise_units=nothing, issues=nothing, warn=true) -> Bool
+
+Validate units in a `SymbolicContinuousCallback` or `SymbolicDiscreteCallback`. Checks:
+1. The conditions. For continuous events, each condition equation, via `_validate_equation`.
+   For discrete events, a symbolic condition (e.g. `X > X0`), via `_validate_unit_expr`
+   (periodic and preset times are numbers, which have no units to check).
+2. Each affect equation, via `_validate_equation`. For continuous events, this includes the
+   equations of `affect_neg` when they differ from those of `affect`.
+
+Functional affects, and `initialize` and `finalize` affects, are not checked.
+"""
+function _validate_event(event::MT.SymbolicContinuousCallback; noise_units = nothing,
+        issues = nothing, warn::Bool = true)
+    valid = true
+    for eq in event.conditions
+        valid &= _validate_equation(eq; noise_units, issues, warn)
+    end
+    eqs = _affect_equations(event.affect)
+    # `affect_neg` is a copy of `affect` unless given; the equations are then checked once.
+    neg_eqs = _affect_equations(event.affect_neg)
+    issetequal(neg_eqs, eqs) || (eqs = [eqs; neg_eqs])
+    for eq in eqs
+        valid &= _validate_equation(eq; noise_units, issues, warn)
+    end
+    return valid
+end
+function _validate_event(event::MT.SymbolicDiscreteCallback; noise_units = nothing,
+        issues = nothing, warn::Bool = true)
+    ctx = string("discrete event condition ", event.conditions)
+    valid = _validate_unit_expr(event.conditions, ctx, noise_units; issues, warn)
+    for eq in _affect_equations(event.affect)
+        valid &= _validate_equation(eq; noise_units, issues, warn)
+    end
+    return valid
+end
+
+# The equations of an event's affect, or none for a functional affect (or no affect).
+# `SymbolicAffect` and event/affect fields are not public in ModelingToolkitBase.
+_affect_equations(affect) = (affect isa MT.SymbolicAffect) ? affect.affect : Equation[]
+
+"""
     _build_noise_units(rs) -> Dict
 
 Build a dictionary mapping noise variable symbols to their effective units
