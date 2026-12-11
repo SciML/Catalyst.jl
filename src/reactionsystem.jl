@@ -1825,9 +1825,9 @@ end
 
 Check that all species in the [`ReactionSystem`](@ref) have the same units, and that the
 rate laws of all reactions reduce to units of (species units) / (time units). Also validates
-unit consistency of non-reaction equations, and of user-provided `ConstantRateJump`s and
+unit consistency of non-reaction equations, of user-provided `ConstantRateJump`s and
 `VariableRateJump`s (rates must have units of inverse time, and each affect equation must
-be unit consistent).
+be unit consistent), and of events (their conditions and affect equations).
 
 Uses `catalyst_get_unit` for SymbolicDimensions-preserving unit inference, avoiding
 the floating-point precision loss that occurs with MTKBase's `get_unit` when using non-SI
@@ -1846,7 +1846,8 @@ Notes:
   flattened system if you want to check the full composed system.
 - Does not require that non-species variables have consistent units (outside of the
   equations in which they appear).
-- Does not handle events or user-provided `MassActionJump`s.
+- Does not handle user-provided `MassActionJump`s, functional event affects, or events'
+  `initialize` and `finalize` affects.
 """
 function validate_units(rs::ReactionSystem; info::String = "", warn::Bool = true)
     report = unit_validation_report(rs; info)
@@ -1956,6 +1957,13 @@ function unit_validation_report(rs::ReactionSystem; info::String = "")
     for jump in MT.get_jumps(rs)
         (jump isa MassActionJump) && continue
         validated &= _validate_jump(jump, timeunit; noise_units, issues, warn = false)
+    end
+
+    for event in MT.get_continuous_events(rs)
+        validated &= _validate_event(event; noise_units, issues, warn = false)
+    end
+    for event in MT.get_discrete_events(rs)
+        validated &= _validate_event(event; noise_units, issues, warn = false)
     end
 
     return UnitValidationReport(validated, issues)
