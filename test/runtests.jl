@@ -6,17 +6,7 @@ using SafeTestsets, Test, Pkg
 # Required for running parallel test groups (copied from ModelingToolkit).
 const GROUP = get(ENV, "GROUP", "All")
 
-function activate_extensions_env()
-    Pkg.activate("extensions")
-    Pkg.develop(PackageSpec(path = dirname(@__DIR__)))
-    Pkg.instantiate()
-end
-
-function activate_qa_env()
-    Pkg.activate("qa")
-    Pkg.develop(PackageSpec(path = dirname(@__DIR__)))
-    Pkg.instantiate()
-end
+include("activate_test_env.jl")
 
 ### Run Tests ###
 @time begin
@@ -76,13 +66,14 @@ end
         # BROKEN
         #@time @safetestset "Latexify" begin include("visualisation/latexify.jl") end # https://github.com/SciML/Catalyst.jl/issues/1352
         @time @safetestset "Latexify SDE and Jump Forms" begin include("visualisation/latexify_forms.jl") end
+        @time @safetestset "Test Environments" begin include("miscellaneous_tests/test_environments.jl") end
     end
 
     # Quality assurance (Aqua, JET, ExplicitImports) via the SciMLTesting harness.
     # Runs in its own `test/qa` sub-environment so the heavier QA tooling does not
     # constrain the main test environment's resolution.
     if GROUP == "QA"
-        activate_qa_env()
+        activate_test_env(joinpath(@__DIR__, "qa"))
         include("qa/qa.jl")
     end
 
@@ -99,7 +90,7 @@ end
 
     # Tests extensions.
     if GROUP == "All" || GROUP == "Extensions"
-        activate_extensions_env()
+        activate_test_env(joinpath(@__DIR__, "extensions"))
         include("runtests_extensions.jl")
     end
 
