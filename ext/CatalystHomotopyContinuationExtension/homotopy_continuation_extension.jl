@@ -191,17 +191,12 @@ function filter_negative_f(sols; neg_thres = -1e-15)
     return filter(sol -> all(>=(0), sol), sols)
 end
 
-# Sometimes (when polynomials are created from coupled CRN/DAEs), the steady state polynomial have the wrong type.
-# This converts it to the correct type, which homotopy continuation can handle.
-const WRONG_POLY_TYPE = Vector{DynamicPolynomials.Polynomial{
-    DynamicPolynomials.Commutative{DynamicPolynomials.CreationOrder},
-    DynamicPolynomials.Graded{DynamicPolynomials.LexOrder}}}
-const CORRECT_POLY_TYPE = Vector{DynamicPolynomials.Polynomial{
-    DynamicPolynomials.Commutative{DynamicPolynomials.CreationOrder},
-    DynamicPolynomials.Graded{DynamicPolynomials.LexOrder}, Float64}}
+# Coupled CRN/DAE systems can mix coefficient types. HomotopyContinuation needs a
+# concrete element type, with the original variable and monomial ordering.
 function poly_type_convert(ss_poly)
-    (typeof(ss_poly) == WRONG_POLY_TYPE) && return convert(CORRECT_POLY_TYPE, ss_poly)
-    return ss_poly
+    isconcretetype(eltype(ss_poly)) && return ss_poly
+    T = DynamicPolynomials.polynomial_type(first(ss_poly), Float64)
+    return convert(Vector{T}, ss_poly)
 end
 
 
