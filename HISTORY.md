@@ -2,6 +2,13 @@
 
 ## Unreleased (on master)
 
+- **BUGFIX:** The two-argument `ReactionSystem` constructor no longer errors for a
+  `SymbolicContinuousCallback` that has no affect (only an `affect_neg`) (#1633).
+- **IMPROVEMENT:** The two-argument `ReactionSystem` constructor now gives an informative error,
+  asking to use the four-argument constructor, for a `SymbolicContinuousCallback` or
+  `SymbolicDiscreteCallback` with an `ImperativeAffect` (from which species and parameters
+  cannot be inferred). Before, it errored with a `FieldError` (#1633).
+
 ## 17.2
 
 - **FEATURE:** `ReactionSystem` now automatically scalarizes whole-array equations,

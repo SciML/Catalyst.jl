@@ -193,6 +193,11 @@ function find_event_vars!(ps, us, event::Pair, t)
 end
 function find_event_vars!(ps, us, event::MT.AbstractCallback, t)
     MT.collect_vars!(us, ps, event.conditions, t)
+    if event.affect isa MT.ImperativeAffect
+        throw(ArgumentError("A $(nameof(typeof(event))) has an `ImperativeAffect`, from which species and parameters cannot be inferred. Declare them using the four-argument constructor instead: `ReactionSystem(rxs, t, unknowns, parameters; kwargs...)`."))
+    end
+    # The affect is `nothing` when an event only has an `affect_neg`.
+    isnothing(event.affect) && return nothing
     return MT.collect_vars!(us, ps, event.affect.affect, t)
 end
 
