@@ -2,6 +2,8 @@
 
 ## Unreleased (on master)
 
+- **COMPAT:** The HomotopyContinuation extension supports DynamicPolynomials 0.7.
+
 ## 17.2
 
 - **FEATURE:** `ReactionSystem` now automatically scalarizes whole-array equations,
