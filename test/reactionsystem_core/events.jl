@@ -478,6 +478,35 @@ let
     @test issetequal(parameters(rs2), [k, injection_amount])
 end
 
+# Tests that the two-argument constructor gives an informative error for callbacks with an
+# `ImperativeAffect` (from which variables cannot be inferred), and that the four-argument constructor
+# works for these. Tests that callbacks without an affect (only an `affect_neg`) work (issue #1633).
+let
+    @parameters p d
+    @species X(t)
+    rxs = [
+        Reaction(p, nothing, [X]),
+        Reaction(d, [X], nothing)
+    ]
+    affect = ModelingToolkitBase.ImperativeAffect(modified = (; x = X)) do m, o, c, i
+        return (; x = 2 * m.x)
+    end
+    ce = SymbolicContinuousCallback([X ~ 5.0], affect)
+    de = SymbolicDiscreteCallback(1.0, affect)
+    @test_throws "four-argument constructor" ReactionSystem(rxs, t; continuous_events = [ce], name = :rs)
+    @test_throws "four-argument constructor" ReactionSystem(rxs, t; discrete_events = [de], name = :rs)
+    rs = ReactionSystem(rxs, t, [X], [p, d]; continuous_events = [ce], discrete_events = [de], name = :rs)
+    @test length(ModelingToolkitBase.continuous_events(rs)) == 1
+    @test length(ModelingToolkitBase.discrete_events(rs)) == 1
+
+    # Callback with no affect, where the condition and `affect_neg` give the variables.
+    @parameters k
+    ce_neg = SymbolicContinuousCallback([X ~ k], nothing; affect_neg = [X ~ 2 * Pre(X)])
+    rs = complete(ReactionSystem(rxs, t; continuous_events = [ce_neg], name = :rs))
+    @test issetequal(species(rs), [X])
+    @test issetequal(parameters(rs), [p, d, k])
+end
+
 
 ### Tstops Tests ###
 
