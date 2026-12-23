@@ -34,13 +34,13 @@ ode = ODEProblem(model, u0, tspan, ps)
 
 # Simulate ODE and plot results.
 sol = solve(ode)
-plot(sol; lw = 5)</code></pre><img src="index-b99d40bb.svg" alt="Example block output"/><h4 id="doc_index_example_jump"><a class="docs-heading-anchor" href="#doc_index_example_jump">Stochastic jump simulations</a><a id="doc_index_example_jump-1"></a><a class="docs-heading-anchor-permalink" href="#doc_index_example_jump" title="Permalink"></a></h4><p>The same model can be used as input to other types of simulations. E.g. here we instead generate and simulate a stochastic chemical kinetics jump process model.</p><pre><code class="language-julia hljs"># Create and simulate a jump process (here using Gillespie&#39;s direct algorithm).
+plot(sol; lw = 5)</code></pre><img src="index-242c906e.svg" alt="Example block output"/><h4 id="doc_index_example_jump"><a class="docs-heading-anchor" href="#doc_index_example_jump">Stochastic jump simulations</a><a id="doc_index_example_jump-1"></a><a class="docs-heading-anchor-permalink" href="#doc_index_example_jump" title="Permalink"></a></h4><p>The same model can be used as input to other types of simulations. E.g. here we instead generate and simulate a stochastic chemical kinetics jump process model.</p><pre><code class="language-julia hljs"># Create and simulate a jump process (here using Gillespie&#39;s direct algorithm).
 # The initial conditions are now integers as we track exact populations for each species.
 using JumpProcesses
 u0_integers = [:S =&gt; 50, :E =&gt; 10, :SE =&gt; 0, :P =&gt; 0]
 jprob = JumpProblem(model, u0_integers, tspan, ps)
 jump_sol = solve(jprob)
-plot(jump_sol; lw = 2)</code></pre><img src="index-3c55d532.svg" alt="Example block output"/><h4 id="doc_index_example_hybrid"><a class="docs-heading-anchor" href="#doc_index_example_hybrid">Hybrid ODE/jump simulations</a><a id="doc_index_example_hybrid-1"></a><a class="docs-heading-anchor-permalink" href="#doc_index_example_hybrid" title="Permalink"></a></h4><p>Different reactions of a model can be simulated in different ways. Here, a gene switches between an inactive (<span>$G_i$</span>) and an active (<span>$G_a$</span>) state, which is simulated as a jump process. When active, the gene produces a protein (<span>$X$</span>), whose production and degradation are simulated through an ODE. The <code>[Jump]</code> metadata sets the gene switching reactions&#39; <a href="model_creation/dsl_advanced/#dsl_advanced_options_physical_scales">physical scale</a>, while <code>@default_physical_scale ODE</code> sets the scale of all other reactions:</p><pre><code class="language-julia hljs">using Catalyst, JumpProcesses, OrdinaryDiffEq, Plots
+plot(jump_sol; lw = 2)</code></pre><img src="index-314ae879.svg" alt="Example block output"/><h4 id="doc_index_example_hybrid"><a class="docs-heading-anchor" href="#doc_index_example_hybrid">Hybrid ODE/jump simulations</a><a id="doc_index_example_hybrid-1"></a><a class="docs-heading-anchor-permalink" href="#doc_index_example_hybrid" title="Permalink"></a></h4><p>Different reactions of a model can be simulated in different ways. Here, a gene switches between an inactive (<span>$G_i$</span>) and an active (<span>$G_a$</span>) state, which is simulated as a jump process. When active, the gene produces a protein (<span>$X$</span>), whose production and degradation are simulated through an ODE. The <code>[Jump]</code> metadata sets the gene switching reactions&#39; <a href="model_creation/dsl_advanced/#dsl_advanced_options_physical_scales">physical scale</a>, while <code>@default_physical_scale ODE</code> sets the scale of all other reactions:</p><pre><code class="language-julia hljs">using Catalyst, JumpProcesses, OrdinaryDiffEq, Plots
 gene_model = @reaction_network begin
     @default_physical_scale ODE
     (kOn,kOff), Gi &lt;--&gt; Ga, ([Jump], [Jump])
@@ -53,7 +53,7 @@ ps = [:kOn =&gt; 0.5, :kOff =&gt; 0.5, :p =&gt; 50.0, :d =&gt; 0.5]
 hprob = HybridProblem(gene_model, u0, tspan, ps)
 sol = solve(hprob, Tsit5())
 plot(plot(sol; idxs = :Ga, lw = 2, xguide = &quot;&quot;), plot(sol; idxs = :X, lw = 2);
-    layout = (2, 1), size = (600, 500))</code></pre><img src="index-a6e81656.svg" alt="Example block output"/><h2 id="doc_index_elaborate_example"><a class="docs-heading-anchor" href="#doc_index_elaborate_example">More elaborate example</a><a id="doc_index_elaborate_example-1"></a><a class="docs-heading-anchor-permalink" href="#doc_index_elaborate_example" title="Permalink"></a></h2><p>In the above example, we used basic Catalyst workflows to simulate a simple model. Here we instead show how various Catalyst features can compose to create a much more advanced model. Our model describes how the volume of a cell (<span>$V$</span>) is affected by a growth factor (<span>$G$</span>). The growth factor only promotes growth while in its phosphorylated form (<span>$G^P$</span>). The phosphorylation of <span>$G$</span> (<span>$G \to G^P$</span>) is promoted by sunlight, which is modeled as the cyclic sinusoid <span>$k_p (\sin(t) + 1)$</span>. When the cell reaches a critical volume (<span>$V_m$</span>) it undergoes cell division. Environmental stochasticity (<span>$\sigma\,dW$</span>) is added to the volume equation via the <code>@brownians</code> DSL option. First, we declare our model:</p><pre><code class="language-julia hljs">using Catalyst
+    layout = (2, 1), size = (600, 500))</code></pre><img src="index-ed8e0981.svg" alt="Example block output"/><h2 id="doc_index_elaborate_example"><a class="docs-heading-anchor" href="#doc_index_elaborate_example">More elaborate example</a><a id="doc_index_elaborate_example-1"></a><a class="docs-heading-anchor-permalink" href="#doc_index_elaborate_example" title="Permalink"></a></h2><p>In the above example, we used basic Catalyst workflows to simulate a simple model. Here we instead show how various Catalyst features can compose to create a much more advanced model. Our model describes how the volume of a cell (<span>$V$</span>) is affected by a growth factor (<span>$G$</span>). The growth factor only promotes growth while in its phosphorylated form (<span>$G^P$</span>). The phosphorylation of <span>$G$</span> (<span>$G \to G^P$</span>) is promoted by sunlight, which is modeled as the cyclic sinusoid <span>$k_p (\sin(t) + 1)$</span>. When the cell reaches a critical volume (<span>$V_m$</span>) it undergoes cell division. Environmental stochasticity (<span>$\sigma\,dW$</span>) is added to the volume equation via the <code>@brownians</code> DSL option. First, we declare our model:</p><pre><code class="language-julia hljs">using Catalyst
 cell_model = @reaction_network begin
     @parameters Vₘ g σ
     @brownians W
@@ -88,7 +88,7 @@ latexify(cell_model; form = :sde)</code></pre><p class="math-container">\[
  \end{align*}
 \]</p><p>where <span>$\mathcal{W}_1$</span> and <span>$\mathcal{W}_2$</span> are the Chemical Langevin Equation noise terms from the reactions, and <span>$W$</span> is an independent Brownian motion representing environmental stochasticity. Finally, we can simulate and plot the results:</p><pre><code class="language-julia hljs">using StochasticDiffEq, Plots
 sol = solve(sprob, EM(); dt = 0.05)
-plot(sol; xguide = &quot;Time (au)&quot;, lw = 2)</code></pre><img src="index-e1e8e5ba.svg" alt="Example block output"/><h2 id="doc_index_help"><a class="docs-heading-anchor" href="#doc_index_help">Getting Help</a><a id="doc_index_help-1"></a><a class="docs-heading-anchor-permalink" href="#doc_index_help" title="Permalink"></a></h2><p>Catalyst developers are active on the <a href="https://discourse.julialang.org/">Julia Discourse</a> and the <a href="https://julialang.slack.com">Julia Slack</a> channels #sciml-bridged and #sciml-sysbio. For bugs or feature requests, <a href="https://github.com/SciML/Catalyst.jl/issues">open an issue</a>.</p><h2 id="doc_index_citation"><a class="docs-heading-anchor" href="#doc_index_citation">Supporting and Citing Catalyst.jl</a><a id="doc_index_citation-1"></a><a class="docs-heading-anchor-permalink" href="#doc_index_citation" title="Permalink"></a></h2><p>The software in this ecosystem was developed as part of academic research. If you would like to help support it, please star the repository as such metrics may help us secure funding in the future. If you use Catalyst as part of your research, teaching, or other activities, we would be grateful if you could cite our work:</p><pre><code class="nohighlight hljs">@article{CatalystPLOSCompBio2023,
+plot(sol; xguide = &quot;Time (au)&quot;, lw = 2)</code></pre><img src="index-a9a55b27.svg" alt="Example block output"/><h2 id="doc_index_help"><a class="docs-heading-anchor" href="#doc_index_help">Getting Help</a><a id="doc_index_help-1"></a><a class="docs-heading-anchor-permalink" href="#doc_index_help" title="Permalink"></a></h2><p>Catalyst developers are active on the <a href="https://discourse.julialang.org/">Julia Discourse</a> and the <a href="https://julialang.slack.com">Julia Slack</a> channels #sciml-bridged and #sciml-sysbio. For bugs or feature requests, <a href="https://github.com/SciML/Catalyst.jl/issues">open an issue</a>.</p><h2 id="doc_index_citation"><a class="docs-heading-anchor" href="#doc_index_citation">Supporting and Citing Catalyst.jl</a><a id="doc_index_citation-1"></a><a class="docs-heading-anchor-permalink" href="#doc_index_citation" title="Permalink"></a></h2><p>The software in this ecosystem was developed as part of academic research. If you would like to help support it, please star the repository as such metrics may help us secure funding in the future. If you use Catalyst as part of your research, teaching, or other activities, we would be grateful if you could cite our work:</p><pre><code class="nohighlight hljs">@article{CatalystPLOSCompBio2023,
  doi = {10.1371/journal.pcbi.1011530},
  author = {Loman, Torkel E. AND Ma, Yingbo AND Ilin, Vasily AND Gowda, Shashi AND Korsbo, Niklas AND Yewale, Nikhil AND Rackauckas, Chris AND Isaacson, Samuel A.},
  journal = {PLOS Computational Biology},
@@ -100,13 +100,13 @@ plot(sol; xguide = &quot;Time (au)&quot;, lw = 2)</code></pre><img src="index-e1
  url = {https://doi.org/10.1371/journal.pcbi.1011530},
  pages = {1-19},
  number = {10},
-}</code></pre><h2 id="doc_index_reproducibility"><a class="docs-heading-anchor" href="#doc_index_reproducibility">Reproducibility</a><a id="doc_index_reproducibility-1"></a><a class="docs-heading-anchor-permalink" href="#doc_index_reproducibility" title="Permalink"></a></h2><details><summary>The documentation of this SciML package was built using these direct dependencies,</summary><pre class="documenter-example-output"><code class="nohighlight hljs ansi"><span class="sgr32"><span class="sgr1">Status</span></span> `~/_work/Catalyst.jl/Catalyst.jl/docs/Project.toml`
+}</code></pre><h2 id="doc_index_reproducibility"><a class="docs-heading-anchor" href="#doc_index_reproducibility">Reproducibility</a><a id="doc_index_reproducibility-1"></a><a class="docs-heading-anchor-permalink" href="#doc_index_reproducibility" title="Permalink"></a></h2><details><summary>The documentation of this SciML package was built using these direct dependencies,</summary><pre class="documenter-example-output"><code class="nohighlight hljs ansi"><span class="sgr32"><span class="sgr1">Status</span></span> `~/work/Catalyst.jl/Catalyst.jl/docs/Project.toml`
   <span class="sgr90">[6e4b80f9] </span>BenchmarkTools v1.8.0
 <span class="sgr33">⌅</span> <span class="sgr90">[0f109fa4] </span>BifurcationKit v0.8.9
   <span class="sgr90">[13f3f980] </span>CairoMakie v0.15.17
-  <span class="sgr90">[479239e8] </span>Catalyst v17.2.0 `~/_work/Catalyst.jl/Catalyst.jl`
+  <span class="sgr90">[479239e8] </span>Catalyst v17.2.0 `~/work/Catalyst.jl/Catalyst.jl`
   <span class="sgr90">[a93c6f00] </span>DataFrames v1.8.3
-  <span class="sgr90">[82cc6244] </span>DataInterpolations v10.1.7
+  <span class="sgr90">[82cc6244] </span>DataInterpolations v10.1.8
   <span class="sgr90">[2b5f629d] </span>DiffEqBase v7.23.3
   <span class="sgr90">[77a26b50] </span>DiffEqNoiseProcess v5.36.7
 <span class="sgr32">⌃</span> <span class="sgr90">[31c24e10] </span>Distributions v0.25.127
@@ -125,7 +125,7 @@ plot(sol; xguide = &quot;Time (au)&quot;, lw = 2)</code></pre><img src="index-e1
   <span class="sgr90">[7ed4a6bd] </span>LinearSolve v5.24.0
 <span class="sgr32">⌃</span> <span class="sgr90">[b2108857] </span>Lux v1.31.6
 <span class="sgr33">⌅</span> <span class="sgr90">[c7f686f2] </span>MCMCChains v7.8.1
-  <span class="sgr90">[7771a370] </span>ModelingToolkitBase v1.85.3
+  <span class="sgr90">[7771a370] </span>ModelingToolkitBase v1.85.4
 <span class="sgr33">⌅</span> <span class="sgr90">[f162e290] </span>ModelingToolkitNeuralNets v2.8.1
   <span class="sgr90">[46757867] </span>NetworkLayout v0.4.11
   <span class="sgr90">[8913a72c] </span>NonlinearSolve v4.34.0
@@ -137,7 +137,7 @@ plot(sol; xguide = &quot;Time (au)&quot;, lw = 2)</code></pre><img src="index-e1
 <span class="sgr32">⌃</span> <span class="sgr90">[cb963754] </span>OptimizationEvolutionary v0.4.14
   <span class="sgr90">[22f7324a] </span>OptimizationLBFGSB v1.6.1
   <span class="sgr90">[4e6fcdb7] </span>OptimizationNLopt v0.3.23
-  <span class="sgr90">[36348300] </span>OptimizationOptimJL v0.4.26
+  <span class="sgr90">[36348300] </span>OptimizationOptimJL v0.4.27
   <span class="sgr90">[42dfb2eb] </span>OptimizationOptimisers v0.3.29
   <span class="sgr90">[1dea7af3] </span>OrdinaryDiffEq v7.8.3
   <span class="sgr90">[48d54b35] </span>PEtab v5.6.2
@@ -146,7 +146,7 @@ plot(sol; xguide = &quot;Time (au)&quot;, lw = 2)</code></pre><img src="index-e1
 <span class="sgr32">⌃</span> <span class="sgr90">[b4db0fb7] </span>ReactionNetworkImporters v1.5.3
   <span class="sgr90">[210efffb] </span>SBMLImporter v4.4.1
   <span class="sgr90">[0bca4576] </span>SciMLBase v3.63.1
-  <span class="sgr90">[1ed8b502] </span>SciMLSensitivity v7.119.17
+  <span class="sgr90">[1ed8b502] </span>SciMLSensitivity v7.119.18
   <span class="sgr90">[276daf66] </span>SpecialFunctions v2.9.2
   <span class="sgr90">[90137ffa] </span>StaticArrays v1.9.26
   <span class="sgr90">[f3b207a7] </span>StatsPlots v0.15.8
@@ -154,7 +154,7 @@ plot(sol; xguide = &quot;Time (au)&quot;, lw = 2)</code></pre><img src="index-e1
   <span class="sgr90">[789caeaf] </span>StochasticDiffEq v7.2.1
   <span class="sgr90">[220ca800] </span>StructuralIdentifiability v0.6.1
   <span class="sgr90">[2efcf032] </span>SymbolicIndexingInterface v0.3.58
-  <span class="sgr90">[0c5d862f] </span>Symbolics v7.53.6
+  <span class="sgr90">[0c5d862f] </span>Symbolics v7.53.7
   <span class="sgr90">[fce5fe82] </span>Turing v0.49.1
   <span class="sgr90">[56ddb016] </span>Logging v1.11.0
 <span class="sgr36"><span class="sgr1">Info</span></span> Packages marked with <span class="sgr32">⌃</span> and <span class="sgr33">⌅</span> have new versions available. Those with <span class="sgr32">⌃</span> may be upgradable, but those with <span class="sgr33">⌅</span> are restricted by compatibility constraints from upgrading. To see why use `status --outdated`</code></pre></details><details><summary>and using this machine and Julia version.</summary><pre class="documenter-example-output"><code class="nohighlight hljs ansi">Julia Version 1.12.7
@@ -163,12 +163,8 @@ Build Info:
   Official https://julialang.org release
 Platform Info:
   OS: Linux (x86_64-linux-gnu)
-  CPU: 112 × AMD EPYC 7663 56-Core Processor
+  CPU: 4 × Intel(R) Xeon(R) 6975P-C
   WORD_SIZE: 64
-  LLVM: libLLVM-18.1.7 (ORCJIT, znver3)
+  LLVM: libLLVM-18.1.7 (ORCJIT, graniterapids)
   GC: Built with stock GC
-Threads: 1 default, 1 interactive, 1 GC (on 4 virtual cores)
-Environment:
-  JULIA_CPU_THREADS = 4
-  JULIA_NUM_PRECOMPILE_TASKS = 4
-  JULIA_PKG_SERVER = http://pkg-cache.pkg-cache.svc.cluster.local</code></pre></details></article><nav class="docs-footer"><a class="docs-footer-nextpage" href="introduction_to_catalyst/catalyst_for_new_julia_users/">Introduction to Catalyst and Julia for New Julia users »</a><div class="flexbox-break"></div><p class="footer-message">Powered by <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> and the <a href="https://julialang.org/">Julia Programming Language</a>.</p></nav></div><div class="modal" id="documenter-settings"><div class="modal-background"></div><div class="modal-card"><header class="modal-card-head"><p class="modal-card-title">Settings</p><button class="delete"></button></header><section class="modal-card-body"><p><label class="label">Theme</label><div class="select"><select id="documenter-themepicker"><option value="auto">Automatic (OS)</option><option value="documenter-light">documenter-light</option><option value="documenter-dark">documenter-dark</option><option value="catppuccin-latte">catppuccin-latte</option><option value="catppuccin-frappe">catppuccin-frappe</option><option value="catppuccin-macchiato">catppuccin-macchiato</option><option value="catppuccin-mocha">catppuccin-mocha</option></select></div></p><hr/><p>This document was generated with <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> version 1.20.0 on <span class="colophon-date" title="Wednesday 23 December 2026 06:15">Wednesday 23 December 2026</span>. Using Julia version 1.12.7.</p></section><footer class="modal-card-foot"></footer></div></div></div></body></html>
+Threads: 1 default, 1 interactive, 1 GC (on 4 virtual cores)</code></pre></details></article><nav class="docs-footer"><a class="docs-footer-nextpage" href="introduction_to_catalyst/catalyst_for_new_julia_users/">Introduction to Catalyst and Julia for New Julia users »</a><div class="flexbox-break"></div><p class="footer-message">Powered by <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> and the <a href="https://julialang.org/">Julia Programming Language</a>.</p></nav></div><div class="modal" id="documenter-settings"><div class="modal-background"></div><div class="modal-card"><header class="modal-card-head"><p class="modal-card-title">Settings</p><button class="delete"></button></header><section class="modal-card-body"><p><label class="label">Theme</label><div class="select"><select id="documenter-themepicker"><option value="auto">Automatic (OS)</option><option value="documenter-light">documenter-light</option><option value="documenter-dark">documenter-dark</option><option value="catppuccin-latte">catppuccin-latte</option><option value="catppuccin-frappe">catppuccin-frappe</option><option value="catppuccin-macchiato">catppuccin-macchiato</option><option value="catppuccin-mocha">catppuccin-mocha</option></select></div></p><hr/><p>This document was generated with <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> version 1.20.0 on <span class="colophon-date" title="Wednesday 23 December 2026 14:22">Wednesday 23 December 2026</span>. Using Julia version 1.12.7.</p></section><footer class="modal-card-foot"></footer></div></div></div></body></html>
