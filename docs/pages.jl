@@ -15,7 +15,7 @@ pages = Any[
     "model_creation/conservation_laws.md",
     "model_creation/parametric_stoichiometry.md",
     "model_creation/functional_parameters.md",
-    # "model_creation/model_file_loading_and_export.md", # Wait for SBMLImporter support for JumpProcesses 10.
+    "model_creation/model_file_loading_and_export.md",
     "model_creation/model_visualisation.md",
     "model_creation/reactionsystem_content_accessing.md",
     "model_creation/chemistry_related_functionality.md",
@@ -38,6 +38,7 @@ pages = Any[
     # "model_simulation/finite_state_projection_simulation.md", # Wait for update with new version.
     "Examples" => Any[
         "model_simulation/examples/periodic_events_simulation.md",
+        "model_simulation/examples/drug_dosing_simulation.md",
         "model_simulation/examples/activation_time_distribution_measurement.md",
         "model_simulation/examples/interactive_brusselator_simulation.md"
     ]
@@ -60,13 +61,14 @@ pages = Any[
     ]
 ],
 "Inverse problems" => Any[
-    # "inverse_problems/petab_ode_param_fitting.md", # Wait for PEtab/SBMLImporter support for JumpProcesses 10.
+    "inverse_problems/petab_ode_param_fitting.md",
     "inverse_problems/optimization_ode_param_fitting.md",
     "inverse_problems/behaviour_optimisation.md",
     "inverse_problems/structural_identifiability.md",
-    # "inverse_problems/likelihood_profiler.md", # Wait for PEtab/SBMLImporter support for JumpProcesses 10.
+    "inverse_problems/likelihood_profiler.md",
     "inverse_problems/global_sensitivity_analysis.md",
     "inverse_problems/turing_ode_param_fitting.md",
+    "inverse_problems/udes.md",
     "Examples" => Any[
         "inverse_problems/examples/ode_fitting_oscillation.md"
     ]
@@ -79,6 +81,7 @@ pages = Any[
     "spatial_modelling/spatial_jump_simulations.md"
 ],
 "FAQs" => "faqs.md",
+"Common Mistakes" => "introduction_to_catalyst/common_mistakes.md",
 "API" => Any[
     "api/core_api.md",
     "api/network_analysis_api.md"

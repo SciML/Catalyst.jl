@@ -196,9 +196,23 @@ function find_event_vars!(ps, us, event::MT.AbstractCallback, t)
     return MT.collect_vars!(us, ps, event.affect.affect, t)
 end
 
+# ModelingToolkitBase only supports symbolic jumps. Throws an informative error for a
+# `ConstantRateJump` or `VariableRateJump` whose rate or affect is a Julia function (instead
+# of the `MethodError` ModelingToolkitBase throws when collecting its variables).
+function check_jumps_symbolic(jumps)
+    for (i, jump) in enumerate(jumps)
+        (jump isa ConstantRateJump || jump isa VariableRateJump) || continue
+        if jump.rate isa Function || jump.affect! isa Function
+            throw(ArgumentError("Jump $i is a $(nameof(typeof(jump))) with a Julia function as its rate or affect. `ReactionSystem`s only support symbolic jumps: give the rate as a symbolic expression and the affect as a vector of equations, e.g. `ConstantRateJump(k * X, [X ~ Pre(X) + 1])`."))
+        end
+    end
+    return nothing
+end
+
 # Loops through all jumps, adding all unknowns and parameters found to their respective vectors.
 # Uses MT.collect_vars! which has dispatches for MassActionJump, ConstantRateJump, and VariableRateJump.
 function find_jump_vars!(ps, us, jumps::Vector, t)
+    check_jumps_symbolic(jumps)
     for jump in jumps
         MT.collect_vars!(us, ps, jump, t)
     end
@@ -215,9 +229,62 @@ function find_tstop_vars!(ps, us, tstops::Vector, t)
     return
 end
 
+# Errors for an equation for a whole array (e.g. `D(V) ~ -V` for an array variable `V`), which
+# isn't supported: equations, like reactions, must refer to arrays through their elements.
+function check_scalar_equations(eqs)
+    for eq in eqs
+        (eq isa Equation) || continue
+        if symtype(unwrap(eq.lhs)) <: AbstractArray || symtype(unwrap(eq.rhs)) <: AbstractArray
+            throw(ArgumentError("The equation `$eq` is for a whole array, which `ReactionSystem`s don't support. Write one equation per element instead (e.g. with `Symbolics.scalarize(eq)`)."))
+        end
+    end
+    return nothing
+end
+
+# The unknowns with each array unknown (e.g. `X` from `@species X(t)[1:2]`) replaced by its
+# elements, without duplicates. Other unknowns, including array elements (`X[1]`), are kept as
+# given. The DSL scalarizes the unknowns it declares, and reactions refer to array species through
+# their elements, but array unknowns can still be given to the explicit constructor.
+# ModelingToolkitBase doesn't handle unscalarized array unknowns correctly in jumps and events
+# (SciML/ModelingToolkit.jl#5428).
+function scalarize_unknowns(unknowns)
+    us = SymbolicT[]
+    for u in unknowns
+        u = unwrap(u)
+        if symtype(u) <: AbstractArray
+            append!(us, unwrap.(vec(Symbolics.scalarize(u))))
+        else
+            push!(us, u)
+        end
+    end
+    return unique!(us)
+end
+
+# Splits each equation for a whole array (e.g. `D(V) ~ -V` for an array variable `V`) into one
+# equation per element (each array's in column-major order), as `scalarize_unknowns` does for
+# array unknowns. Reactions and scalar equations are kept as given. Errors if the two sides have
+# different sizes (`Symbolics.scalarize` would broadcast one over the other).
+function scalarize_equations(eqs)
+    out = CatalystEqType[]
+    for eq in eqs
+        if (eq isa Equation) &&
+                (symtype(unwrap(eq.lhs)) <: AbstractArray || symtype(unwrap(eq.rhs)) <: AbstractArray)
+            lhs, rhs = Symbolics.scalarize(eq.lhs), Symbolics.scalarize(eq.rhs)
+            if size(lhs) != size(rhs)
+                throw(ArgumentError("The two sides of the equation `$eq` have different sizes ($(size(lhs)) and $(size(rhs))), so it can't be split into one equation per element."))
+            end
+            append!(out, vec(lhs .~ rhs))
+        else
+            push!(out, eq)
+        end
+    end
+    return out
+end
+
 # Validates that tstop expressions only contain parameters and constants (no unknowns or
 # independent variable). Tstops must be computable before the solve starts, so they cannot
-# depend on dynamic state.
+# depend on dynamic state. A tstop is either a scalar (a period) or an array of time points;
+# each element of an array is checked.
 function check_tstops(tstops, unknowns, iv)
     isempty(tstops) && return nothing
     unknowns_set = Set(unknowns)
@@ -225,24 +292,44 @@ function check_tstops(tstops, unknowns, iv)
     found_us = OrderedSet{SymT}()
     found_ps = OrderedSet{SymT}()
     for ts in tstops
-        tsu = Symbolics.value(ts)
-        # Numeric literals are always valid tstops — skip symbolic checks.
-        (tsu isa Real) && continue
-        # Check that the independent variable does not appear in the tstop expression.
-        if isequal(tsu, iv) || hasnode(x -> isequal(x, iv), tsu)
-            throw(ArgumentError("Tstop expression `$ts` depends on the independent variable `$iv`. Tstops must be computable before the solve starts."))
+        check_tstop(ts, unknowns_set, iv, found_us, found_ps)
+    end
+    return nothing
+end
+
+function check_tstop(ts, unknowns_set, iv, found_us, found_ps)
+    tsu = Symbolics.value(ts)
+    # An array of time points: check each one.
+    if tsu isa AbstractArray
+        for x in tsu
+            check_tstop(x, unknowns_set, iv, found_us, found_ps)
         end
-        # Check that no unknowns (species/variables) appear in the tstop expression.
-        empty!(found_us)
-        empty!(found_ps)
-        MT.collect_vars!(found_us, found_ps, tsu, iv)
-        for v in found_us
-            if v in unknowns_set
-                throw(ArgumentError("Tstop expression `$ts` contains unknown `$v`. Tstops must only depend on parameters and constants, not dynamic state."))
-            end
+        return nothing
+    end
+    # Numeric literals are always valid tstops — skip symbolic checks.
+    (tsu isa Real) && return nothing
+    # Check that the independent variable does not appear in the tstop expression.
+    if isequal(tsu, iv) || hasnode(x -> isequal(x, iv), tsu)
+        throw(ArgumentError("Tstop expression `$ts` depends on the independent variable `$iv`. Tstops must be computable before the solve starts."))
+    end
+    # Check that no unknowns (species/variables) appear in the tstop expression.
+    empty!(found_us)
+    empty!(found_ps)
+    MT.collect_vars!(found_us, found_ps, tsu, iv)
+    for v in found_us
+        if v in unknowns_set
+            throw(ArgumentError("Tstop expression `$ts` contains unknown `$v`. Tstops must only depend on parameters and constants, not dynamic state."))
         end
     end
     return nothing
+end
+
+# Normalizes a tstop via `Symbolics.value`: unwraps `Num`s to symbolic expressions and gets
+# plain numbers from numeric literals that array promotion turned into `Num`s (e.g. the 5.0
+# in `[p, 5.0]`). The elements of an array of time points are normalized one by one.
+function value_tstop(ts)
+    tsu = Symbolics.value(ts)
+    return (tsu isa AbstractArray) ? map(Symbolics.value, tsu) : tsu
 end
 
 ### ReactionSystem Structure ###
@@ -300,8 +387,10 @@ Keyword Arguments:
   the `ReactionSystem`.
 - `balanced_bc_check = true`, sets whether to check that BC species appearing in reactions
   are balanced (i.e appear as both a substrate and a product with the same stoichiometry).
-- `tstops = []`, a vector of extra time points for the integrator to stop at. These can be
-  numeric values or symbolic expressions of parameters and time.
+- `tstops = []`, a vector of extra times for the integrator to stop at. Each entry is either
+  a scalar, a period (the integrator stops at `t0 + period`, `t0 + 2period`, ... up to the
+  end of the time span), or an array of time points. Both can be numeric values or symbolic
+  expressions of parameters.
 - `brownians`, vector of Brownian variables for non-reaction SDE noise (created via
   `@brownians`). Auto-discovered from equations in the two-argument constructor.
 - `poissonians`, vector of Poissonian variables for Poisson jump noise (created via
@@ -361,8 +450,9 @@ struct ReactionSystem{V <: NetworkProperties} <: MT.AbstractSystem
     """
     discrete_events::Vector{MT.SymbolicDiscreteCallback}
     """
-    tstops: A `Vector{Any}` of extra time points for the integrator to stop at.
-    These can be numeric values or symbolic expressions of parameters and time.
+    tstops: A `Vector{Any}` of extra times for the integrator to stop at. Each entry is
+    either a scalar (a period) or an array of time points, given as numeric values or
+    symbolic expressions of parameters.
     """
     tstops::Vector{Any}
     """Brownian variables for non-reaction noise, created via @brownians."""
@@ -394,6 +484,14 @@ struct ReactionSystem{V <: NetworkProperties} <: MT.AbstractSystem
         )
 
         # Structural checks (fast, always on by default).
+        # Completed systems don't namespace their symbols, so they can't be subsystems (as for
+        # `compose`, `extend` and ModelingToolkitBase's `System`).
+        if checks
+            for sys in systems
+                MT.iscomplete(sys) && throw(ArgumentError("Subsystem $(nameof(sys)) is complete, so it can't be used as a subsystem (a completed system doesn't namespace its symbols). Use the system from before `complete` is called on it, e.g. one created with `@network_component` rather than `@reaction_network`. If this error comes from loading a file written by `save_reactionsystem` with Catalyst 17.0.3 or earlier, edit the file to delete the `complete(rs)` line that follows the subsystem's `ReactionSystem(...; name = :$(nameof(sys)))` call (keep the final `complete(rs)` line of the top-level system)."))
+            end
+        end
+        checks && check_scalar_equations(eqs)
         if checks && isempty(sivs)
             check_variables(unknowns, iv)
             check_parameters(ps, iv)
@@ -451,7 +549,8 @@ function ReactionSystem(
         discrete_events = nothing,
         tstops = [],
         metadata = MT.MetadataT(),
-        disable_forbidden_symbol_check = false
+        disable_forbidden_symbol_check = false,
+        skip_scalarize_equations = false
     )
 
     # Error checks
@@ -475,7 +574,7 @@ function ReactionSystem(
         unwrap.(spatial_ivs)
     end
 
-    unknowns′ = isempty(unknowns) ? SymbolicT[] : sort!(unwrap.(unknowns), by = !isspecies)
+    unknowns′ = isempty(unknowns) ? SymbolicT[] : sort!(scalarize_unknowns(unknowns), by = !isspecies)
     spcs = filter(isspecies, unknowns′)
     ps′ = isempty(ps) ? SymbolicT[] : unwrap.(ps)
 
@@ -499,9 +598,11 @@ function ReactionSystem(
     end
 
     # Handles reactions and equations. Sorts so that reactions are before equations in the equations vector.
-    eqs′ = CatalystEqType[eq for eq in eqs]
+    # `skip_scalarize_equations = true` when the equations are already scalarized (e.g. by
+    # `make_ReactionSystem_internal`), to skip a redundant pass.
+    eqs′ = skip_scalarize_equations ? CatalystEqType[eq for eq in eqs] : scalarize_equations(eqs)
     sort!(eqs′; by = eqsortby)
-    rxs = Reaction[rx for rx in eqs if rx isa Reaction]
+    rxs = Reaction[rx for rx in eqs′ if rx isa Reaction]
 
     # Additional error checks.
     if any(MT.isparameter, unknowns′)
@@ -546,10 +647,10 @@ function ReactionSystem(
     brownians′ = isempty(brownians) ? SymbolicT[] : unwrap.(brownians)
     poissonians′ = isempty(poissonians) ? SymbolicT[] : unwrap.(poissonians)
     jumps′ = isempty(jumps) ? JumpType[] : collect(jumps)
-    # Normalize tstops via `Symbolics.value`: unwraps Num to BasicSymbolic for symbolic
-    # parameters, and extracts plain numeric values for literal constants (e.g. 5.0 that
-    # got promoted to Num by array promotion in `[param, 5.0]`).
-    tstops′ = Any[Symbolics.value(ts) for ts in tstops]
+    # Checked after collecting, so that a single-pass `jumps` input is only iterated once.
+    check_jumps_symbolic(jumps′)
+    # Normalize tstops via `Symbolics.value` (see `value_tstop`).
+    tstops′ = Any[value_tstop(ts) for ts in tstops]
 
     return ReactionSystem(
         eqs′, rxs, iv′, sivs′, unknowns′, spcs, ps′, var_to_name, observed, name,
@@ -627,6 +728,10 @@ function make_ReactionSystem_internal(
     us = OrderedSet{SymbolicT}(us_in)
     ps = OrderedSet{SymbolicT}(ps_in)
 
+    # Splits equations for whole arrays into one equation per element before the unknowns are
+    # collected from them, so that only the elements they use become unknowns.
+    rxs_and_eqs = scalarize_equations(rxs_and_eqs)
+
     # Extracts the reactions and equations from the combined reactions + equations input vector.
     all(eq -> eq isa Union{Reaction, Equation}, rxs_and_eqs)
     rxs = Reaction[eq for eq in rxs_and_eqs if eq isa Reaction]
@@ -695,7 +800,8 @@ function make_ReactionSystem_internal(
     # Note: brownians are passed as the 5th positional argument.
     return ReactionSystem(
         fulleqs, t, usv, psv, brownians; poissonians, spatial_ivs,
-        continuous_events, discrete_events, tstops, observed, jumps, kwargs...
+        continuous_events, discrete_events, tstops, observed, jumps,
+        skip_scalarize_equations = true, kwargs...
     )
 end
 
@@ -1367,6 +1473,13 @@ function reset_networkproperties!(rn::ReactionSystem)
     return nothing
 end
 
+# Returns `rn` with a new, empty cache of network properties. A system copied with `@set!`
+# otherwise shares the original's cache, so computing or resetting the properties of one would
+# change those of the other (#1626).
+function with_new_networkproperties(rn::ReactionSystem)
+    return @set rn.networkproperties = typeof(get_networkproperties(rn))()
+end
+
 """
     dependents(rx, network)
 
@@ -1712,9 +1825,11 @@ end
 
 Check that all species in the [`ReactionSystem`](@ref) have the same units, and that the
 rate laws of all reactions reduce to units of (species units) / (time units). Also validates
-unit consistency of non-reaction equations.
+unit consistency of non-reaction equations, and of user-provided `ConstantRateJump`s and
+`VariableRateJump`s (rates must have units of inverse time, and each affect equation must
+be unit consistent).
 
-Uses [`catalyst_get_unit`](@ref) for SymbolicDimensions-preserving unit inference, avoiding
+Uses `catalyst_get_unit` for SymbolicDimensions-preserving unit inference, avoiding
 the floating-point precision loss that occurs with MTKBase's `get_unit` when using non-SI
 units like M or μM.
 
@@ -1731,7 +1846,7 @@ Notes:
   flattened system if you want to check the full composed system.
 - Does not require that non-species variables have consistent units (outside of the
   equations in which they appear).
-- Does not handle events or user-provided jumps.
+- Does not handle events or user-provided `MassActionJump`s.
 """
 function validate_units(rs::ReactionSystem; info::String = "", warn::Bool = true)
     report = unit_validation_report(rs; info)
@@ -1835,6 +1950,12 @@ function unit_validation_report(rs::ReactionSystem; info::String = "")
     for eq in get_eqs(rs)
         (eq isa Reaction) && continue
         validated &= _validate_equation(eq; noise_units, issues, warn = false)
+    end
+
+    timeunit = catalyst_get_unit(get_iv(rs))
+    for jump in MT.get_jumps(rs)
+        (jump isa MassActionJump) && continue
+        validated &= _validate_jump(jump, timeunit; noise_units, issues, warn = false)
     end
 
     return UnitValidationReport(validated, issues)

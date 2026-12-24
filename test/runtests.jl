@@ -31,6 +31,7 @@ end
         @time @safetestset "Coupled CRN/Equation Systems" begin include("reactionsystem_core/coupled_equation_crn_systems.jl") end
         @time @safetestset "Events" begin include("reactionsystem_core/events.jl") end
         @time @safetestset "Functional Parameters" begin include("reactionsystem_core/functional_parameters.jl") end
+        @time @safetestset "Array Unknowns" begin include("reactionsystem_core/array_unknowns.jl") end
 
         # Tests model creation via the @reaction_network DSL.
         @time @safetestset "DSL Basic Model Construction" begin include("dsl/dsl_basic_model_construction.jl") end
@@ -74,6 +75,7 @@ end
         @time @safetestset "ReactionSystem Serialisation" begin include("miscellaneous_tests/reactionsystem_serialisation.jl") end
         # BROKEN
         #@time @safetestset "Latexify" begin include("visualisation/latexify.jl") end # https://github.com/SciML/Catalyst.jl/issues/1352
+        @time @safetestset "Latexify SDE and Jump Forms" begin include("visualisation/latexify_forms.jl") end
     end
 
     # Quality assurance (Aqua, JET, ExplicitImports) via the SciMLTesting harness.

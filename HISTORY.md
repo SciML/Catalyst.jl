@@ -2,6 +2,114 @@
 
 ## Unreleased (on master)
 
+- **COMPAT:** The HomotopyContinuation extension supports DynamicPolynomials 0.7.
+
+## 17.2
+
+- **FEATURE:** `ReactionSystem` now automatically scalarizes whole-array equations,
+  such as `D(V) ~ -V`, into one equation per element. Both sides of the equation
+  must have the same size.
+- **FEATURE:** Shorter ways to set reactions' physical scales in the DSL. A scale's name can be
+  given on its own as reaction metadata, e.g. `k, A --> B, [Jump]` for
+  `k, A --> B, [physical_scale = PhysicalScale.Jump]` (and `[ODE, description = "..."]` with
+  other metadata), and the new `@default_physical_scale` option (e.g.
+  `@default_physical_scale ODE`) sets the scale of the reactions that don't give one. Every
+  `PhysicalScale` value's name can be used this way.
+- **FEATURE, TECHNICALLY BREAKING:** Unit validation (`validate_units`, `unit_checks = true`)
+  now checks user-provided `ConstantRateJump`s and `VariableRateJump`s: rates must have units
+  of inverse time, and affect equations must be unit consistent. `MassActionJump`s are still
+  not checked. A system with `unit_checks = true` whose jumps have inconsistent units, which
+  used to be accepted, now errors; correct the jumps' units.
+- **BUGFIX:** `latexify` of a `ReactionSystem` (and so displaying a model, e.g. in a notebook),
+  `hc_steady_states`, and `Catalyst.expand_registered_functions` no longer clear the system's
+  cached network properties. This emptied results computed earlier by functions such as
+  `speciesmap`, `reactioncomplexes`, and `linkageclasses` (#1626).
+- **BUGFIX:** The system returned by `balance_system` no longer shares the input system's cached
+  network properties. If they had been computed for the input first, the balanced system
+  returned the input's (unbalanced) properties, e.g. its `netstoichmat`, and recomputing them
+  for the balanced system changed those of the input.
+
+## Catalyst 17.1
+
+- **BUGFIX, TECHNICALLY BREAKING:** The `ReactionSystem` constructor now errors when a
+  completed system (e.g. one created by `@reaction_network`) is given as a subsystem through
+  `systems`, as `compose` and `extend` already did. Such hierarchies were never supported: a
+  completed system doesn't namespace its symbols, so dot access into it gave wrong symbols
+  (e.g. `rs.sub.p` gave the un-namespaced `p` rather than `sub₊p`), although the model's
+  equations were right. Code that builds such a hierarchy, including files written for one by
+  `save_reactionsystem` in Catalyst 17.0.3 or earlier, now errors. Use the system from before
+  `complete` is called on it instead, e.g. one created with `@network_component` (in a saved
+  file, delete the subsystem's `complete(rs)` line; the error message says which one).
+
+## Catalyst 17.0.3
+
+- Array species and variables (e.g. from `@species X(t)[1:2]`) given to the explicit
+  `ReactionSystem(eqs, t, unknowns, ps)` constructor are now scalarized into their elements (each
+  array's in column-major order), as the DSL and the constructor inferring the unknowns from
+  reactions already did. The explicit constructor used to keep them as arrays, so
+  `netstoichmat`, `ODEProblem` and other functions failed for array species, and jumps and events
+  could read or change the wrong state entries whenever an array unknown came before the
+  unknowns they used (ModelingToolkitBase indexes the state by position in `unknowns` there,
+  SciML/ModelingToolkit.jl#5428). For example, an event changing a variable `W` declared after
+  an array variable `V` changed `V[2]` instead. `unknowns(rs)` now lists the elements, so the
+  positions of the unknowns after an array change; giving values for a whole array
+  (`X => [1.0, 2.0]`) and reading it (`sol[rs.X]`) work as before. Array elements given as
+  unknowns (e.g. `X[0]`) are kept as they are, and a repeated unknown is now listed once.
+- Equations for a whole array, such as `D(V) ~ -V` for an array variable `V`, are now rejected
+  when a `ReactionSystem` is created, as they aren't supported: write one equation per element
+  instead (e.g. with `Symbolics.scalarize(D(V) ~ -V)`). They used to bring the unscalarized
+  array into the unknowns, with the jump and event problems described above.
+- The elements of an array of boundary condition species, e.g. from
+  `@species Q(t)[1:2] [isbcspecies = true]`, are now boundary condition species (`isbc(Q[1])` is
+  `true`), as for arrays of constant species. They weren't, so for example a network declaring
+  such an array in the DSL got differential equations for its elements in addition to their
+  constraint equations.
+- `latexify(rs; form = :sde)` now displays the chemical Langevin equation, with a noise term
+  `νᵢⱼ √aⱼ d𝒲ⱼ` from each reaction `j` in the equation of each species `i` it changes (`𝒲ⱼ`,
+  written `\mathcal{W}_j`, independent Brownian motions, one per reaction). It used to
+  display only the drift, the same equations as `form = :ode`.
+- New `latexify(rs; form = :jump)` displays the jump process model of a network made of
+  reactions alone, through its random time change representation `Xᵢ(t) = Xᵢ(0) + ∑ⱼ νᵢⱼ
+  ℛⱼ(∫₀ᵗ aⱼ(s′) ds′)`, with `aⱼ` the propensity of reaction `j` and `ℛⱼ`, written
+  `\mathcal{R}_j`, independent unit-rate Poisson processes.
+- In every `latexify` form, the factors of a product now put the numeric coefficient first,
+  then parameters and the time variable, then species and other unknowns: `k X Y` rather than
+  `X Y k`, and `\frac{v X^{n}}{K^{n} + X^{n}}` rather than `\frac{X^{n} v}{K^{n} + X^{n}}`.
+  This also applies inside `sqrt`, `exp`, `log`, `abs` and the trigonometric and hyperbolic
+  functions, but not inside other function calls. Sums start with a positive term (`X - 1`
+  rather than `-1 + X`), and a factor that is a sum comes after the other factors with
+  unknowns (`X (X - 1)` rather than `(X - 1) X`).
+- In every `latexify` form, names of more than one letter, such as `kp`, `v0` or `X2`, are
+  now upright (`\mathrm{kp}`) and set off from the factors next to them by a thin space, so
+  that `kp X2` can't be read as a product of single letters. They used to be plain italic,
+  and species names were italic in some forms and upright in others. Single letters and
+  Greek letters stay italic, also with subscripts or superscripts (including those written
+  with unicode characters, such as `X₁`, `k₋` or `X²`).
+- In every `latexify` form, a call's arguments follow its name without a gap: `X(t)` rather
+  than `X (t)`.
+- `latexify` with the `:ode` form no longer drops the time argument of functions such as
+  `sin(t)`, nor shows a power of a species as `(X)^{n}`; only the unknowns lose their time
+  arguments, as in the `:reactions` form.
+- `latexify` with the `:reactions` and `:ode` forms no longer throws an `UndefVarError` after
+  `copy_to_clipboard(true)`.
+
+## Catalyst 17.0.2
+
+- `tstops` (the `ReactionSystem` keyword argument and the `@tstops` DSL option) now accept
+  arrays of time points, which previously threw a `MethodError`. As in ModelingToolkitBase, a
+  scalar is a period (the integrator stops at `t0 + period`, `t0 + 2period`, ...), while an
+  array gives the time points themselves. Both can be numbers or expressions of parameters,
+  and the DSL infers undeclared symbols in an array as parameters.
+  ```julia
+  rn = @reaction_network begin
+      @tstops begin
+          0.5          # every 0.5 time units
+          [t1, 2.0]    # at t1 and at 2.0
+      end
+      d, X --> 0
+  end
+  ```
+
 ## Catalyst 17.0.1
 
 - `Reaction` now throws a `MethodError` when given an unsupported keyword argument.

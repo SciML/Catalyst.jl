@@ -322,6 +322,11 @@ two_state_model = @reaction_network begin
 end
 nothing # hide
 ```
+The model's chemical Langevin equation, where $η$ multiplies each reaction's noise term, is
+```@example simulation_intro_sde
+using Latexify # hide
+latexify(two_state_model; form = :sde, math_delimiters = true) # hide
+```
 Now we can tune the noise through $η$'s value. E.g. here we remove the noise entirely by setting $η = 0.0$ (thereby recreating an ODE simulation's behaviour):
 ```@example simulation_intro_sde
 u0 = [:X1 => 0.33, :X2 => 0.66, :η => 0.0]
@@ -411,6 +416,11 @@ jprob = JumpProblem(circadian_model, u0map, tspan, pmap)
 sol = solve(jprob, Tsit5())  # use the Tsit5 ODE solver to time-step
 plot(sol; idxs = :P, lw = 2)
 ```
+
+!!! tip
+    Long simulations that use callbacks or `VariableRateJump`s can save far more
+    trajectory data than intended. See
+    [Common Mistakes: saving controls](@ref common_mistakes_save_positions).
 
 ---
 ## [Citation](@id simulation_intro_citation)

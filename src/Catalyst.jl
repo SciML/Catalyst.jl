@@ -46,7 +46,7 @@ import ModelingToolkitBase: check_variables, check_parameters,
     check_equations, iscomplete
 
 # Import from owner module (SymbolicUtils) per ExplicitImports.jl audit
-import SymbolicUtils: _iszero, unwrap
+import SymbolicUtils: _iszero, symtype, unwrap
 
 import Base: ==, hash, size, getindex, setindex, isless, Sort.defalg, length, show
 import MacroTools, Graphs
@@ -159,6 +159,7 @@ export ode_model, sde_model, jump_model, ss_ode_model, hybrid_model
 # Documented `ReactionSystem`/`ReactionComplex` types and accessors (public, not exported).
 @public ReactionComplex, ReactionComplexElement
 @public get_species, get_rxs, get_networkproperties, reset_networkproperties!
+@public get_combinatoric_ratelaws
 
 # Mark unit validation APIs as public without exporting them.
 @public validate_units, assert_valid_units, unit_validation_report

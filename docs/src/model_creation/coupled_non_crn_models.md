@@ -314,14 +314,12 @@ noisy_cell = @reaction_network begin
     (p,d), 0 <--> X
 end
 ```
-This model,will be converted to the following SDE
-```math
-\begin{align*}
-dX(t) &=  \left( p - d X(t) \right) dt + \sqrt{p} \, dW_1(t) - \sqrt{d X(t)} \, dW_2(t) \\
-dV(t) &= \left(X(t) - V(t)\right) dt + \, dB(t)
-\end{align*}
+This model will be converted to the following SDE
+```@example coupled_eqs_noise
+using Latexify # hide
+latexify(noisy_cell; form = :sde, math_delimiters = true) # hide
 ```
-where $dW_1(t)$ and $dW_2(t)$ are the chemical Langevin equation-generated noise terms from the reactions, and $B(t)$ the brownian motion added manually.
+where $\mathcal{W}_1$ and $\mathcal{W}_2$ are the chemical Langevin equation-generated noise terms from the reactions, and $B$ the brownian motion added manually.
 
 We can now create an `SDEProblem` from the model and simulate it using standard syntax.
 ```@example coupled_eqs_noise

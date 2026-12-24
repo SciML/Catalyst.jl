@@ -6,6 +6,7 @@
 using Catalyst, DynamicQuantities, DataInterpolations, Test
 using Catalyst: catalyst_get_unit, SYM_UNITLESS, validate_units, assert_valid_units, UnitValidationError
 using ModelingToolkitBase: get_iv
+using JumpProcesses: ConstantRateJump, VariableRateJump, MassActionJump
 
 ### Public API surface tests ###
 
@@ -1087,4 +1088,74 @@ let
         @parameters k_bad [unit=us"kg"]
         k_bad, A --> B
     end
+end
+
+
+### User-Provided Jumps ###
+
+# Tests that valid ConstantRateJumps and VariableRateJumps pass, both with unitless
+# (count) species and with unitful variables.
+let
+    @independent_variables t [unit=us"s"]
+    @species N(t)
+    @variables X(t) [unit=us"M"]
+    @parameters k [unit=us"s^(-1)"] K [unit=us"M"] c [unit=us"M"]
+
+    crj = ConstantRateJump(k * N, [N ~ Pre(N) + 1])
+    vrj = VariableRateJump(k * X / K, [X ~ Pre(X) - c, N ~ Pre(N) + 1])
+    @named rs = ReactionSystem([Reaction(k, nothing, [N])], t; jumps = [crj, vrj])
+    @test validate_units(rs)
+    @test_nowarn ReactionSystem([Reaction(k, nothing, [N])], t; jumps = [crj, vrj],
+        name = :rs_checked, unit_checks = true)
+end
+
+# Tests that jump rates without units of inverse time are caught.
+let
+    @independent_variables t [unit=us"s"]
+    @species N(t)
+    @parameters k [unit=us"s^(-1)"] p [unit=us"M/s"]
+
+    for jump in (ConstantRateJump(p * N, [N ~ Pre(N) + 1]), VariableRateJump(p, [N ~ Pre(N) + 1]))
+        @named rs = ReactionSystem([Reaction(k, nothing, [N])], t; jumps = [jump])
+        report = Catalyst.unit_validation_report(rs)
+        @test !report.valid
+        @test only(report.issues).kind == :jump_rate_unit_mismatch
+        @test (@test_logs (:warn,) match_mode=:any validate_units(rs)) == false
+        @test_throws UnitValidationError ReactionSystem([Reaction(k, nothing, [N])], t;
+            jumps = [jump], name = :rs_checked, unit_checks = true)
+    end
+end
+
+# Tests that unit issues within jump rates and affects are caught.
+let
+    @independent_variables t [unit=us"s"]
+    @species N(t)
+    @variables X(t) [unit=us"M"]
+    @parameters k [unit=us"s^(-1)"] p [unit=us"M/s"] n
+
+    @named rs = ReactionSystem(Reaction[], t; jumps = [ConstantRateJump(k + p, [N ~ Pre(N) + 1])])
+    report = Catalyst.unit_validation_report(rs)
+    @test !report.valid
+    @test any(issue -> issue.kind == :additive_term_unit_mismatch, report.issues)
+
+    @named rs = ReactionSystem(Reaction[], t; jumps = [ConstantRateJump(k * X^n, [N ~ Pre(N) + 1])])
+    report = Catalyst.unit_validation_report(rs)
+    @test !report.valid
+    @test only(report.issues).kind == :symbolic_exponent
+
+    @named rs = ReactionSystem(Reaction[], t; jumps = [ConstantRateJump(k, [X ~ Pre(X) + 1])])
+    report = Catalyst.unit_validation_report(rs)
+    @test !report.valid
+    @test any(issue -> issue.kind == :equation_unit_mismatch, report.issues)
+    @test_throws UnitValidationError assert_valid_units(rs)
+end
+
+# Tests that MassActionJumps are not unit checked.
+let
+    @independent_variables t [unit=us"s"]
+    @species N(t)
+    @parameters p [unit=us"kg"]
+
+    @named rs = ReactionSystem(Reaction[], t; jumps = [MassActionJump(p, [N => 1], [N => -1]; scale_rates = false)])
+    @test validate_units(rs)
 end
