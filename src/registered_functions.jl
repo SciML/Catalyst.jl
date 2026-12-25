@@ -22,47 +22,115 @@ mmr(X, v, K) = v * K / (X + K)
 @register_derivative mmr(X, v, K) 2 K / (X + K)
 @register_derivative mmr(X, v, K) 3 v * X / (X + K)^2
 
+# Divide by the largest power before evaluating it. For 0 < n < 1 the
+# individual powers are safe, but the ratio of the bases can underflow.
+_hill_power(x, scale, n) = n < 1 ? x^n / scale^n : (x / scale)^n
+
+# A large v can bring an underflowed ratio back into range. Split the
+# power so that v is multiplied in before the second half of the power.
+function _hill_numerator(v, r, x, scale, n)
+    if r isa AbstractFloat && r < floatmin(typeof(r)) && x > 0
+        half = _hill_power(x, scale, oftype(r, n) / 2)
+        return (v * half) * half
+    end
+    return v * r
+end
+
+function _hill(X, v, K, n)
+    if X isa Real && K isa Real && n isa Real && X >= 0 && K >= 0 && n > 0
+        if X < K
+            r = _hill_power(X, K, n)
+            return _hill_numerator(v, r, X, K, n) / (1 + r)
+        elseif X > 0
+            return v / (1 + _hill_power(K, X, n))
+        end
+    end
+    return v * X^n / (X^n + K^n)
+end
+
 """
     hill(X,v,K,n) = v*(X^n) / (X^n + K^n)
 
 A Hill rate function.
 """
-hill(X, v, K, n) = v * (X^n) / (X^n + K^n)
+hill(X, v, K, n) = _hill(X, v, K, n)
 @register_symbolic hill(X, v, K, n)
-@register_derivative hill(X, v, K, n) 1  v * n * (K^n) * (X^(n - 1)) / (X^n + K^n)^2
-@register_derivative hill(X, v, K, n) 2 (X^n) / (X^n + K^n)
-@register_derivative hill(X, v, K, n) 3 -v * n * (X^n) * (K^(n - 1)) / (X^n + K^n)^2
-@register_derivative hill(X, v, K, n) 4 v * (X^n) * (K^n) * (log(X) - log(K)) / (X^n + K^n)^2
 
 """
     hillr(X,v,K,n) = v*(K^n) / (X^n + K^n)
 
 A repressive Hill rate function.
 """
-hillr(X, v, K, n) = v * (K^n) / (X^n + K^n)
+hillr(X, v, K, n) = _hill(K, v, X, n)
 @register_symbolic hillr(X, v, K, n)
-@register_derivative hillr(X, v, K, n) 1  -v * n * (K^n) * (X^(n - 1)) / (X^n + K^n)^2
-@register_derivative hillr(X, v, K, n) 2 (K^n) / (X^n + K^n)
-@register_derivative hillr(X, v, K, n) 3 v * n * (X^n) * (K^(n - 1)) / (X^n + K^n)^2
-@register_derivative hillr(X, v, K, n) 4 v * (X^n) * (K^n) * (log(K) - log(X)) / (X^n + K^n)^2
 
 """
     hillar(X,Y,v,K,n) = v*(X^n) / (X^n + Y^n + K^n)
 
 An activation/repressing Hill rate function.
 """
-hillar(X, Y, v, K, n) = v * (X^n) / (X^n + Y^n + K^n)
+function hillar(X, Y, v, K, n)
+    if X isa Real && Y isa Real && K isa Real && n isa Real &&
+            X >= 0 && Y >= 0 && K >= 0 && n > 0
+        scale = max(X, Y, K)
+        if scale > 0
+            x = _hill_power(X, scale, n)
+            y = _hill_power(Y, scale, n)
+            k = _hill_power(K, scale, n)
+            return _hill_numerator(v, x, X, scale, n) / (x + y + k)
+        end
+    end
+    return v * X^n / (X^n + Y^n + K^n)
+end
 @register_symbolic hillar(X, Y, v, K, n)
-@register_derivative hillar(X, Y, v, K, n) 1 v * n * (X^(n - 1)) * (Y^n + K^n) / (X^n + Y^n + K^n)^2
-@register_derivative hillar(X, Y, v, K, n) 2 -v * n * (Y^(n - 1)) * (X^n) / (X^n + Y^n + K^n)^2
-@register_derivative hillar(X, Y, v, K, n) 3 (X^n) / (X^n + Y^n + K^n)
-@register_derivative hillar(X, Y, v, K, n) 4 -v * n * (K^(n - 1)) * (X^n) / (X^n + Y^n + K^n)^2
-@register_derivative hillar(X, Y, v, K, n) 5 v * (X^n) * (log(X) * (Y^n + K^n) - (Y^n) * log(Y) - 
-    (K^n) * log(K)) / (X^n + Y^n + K^n)^2
 
+# A normalized power divided by its base is X^(n - 1) / sum(powers).
+# At zero, use the limiting value instead of dividing by X.
+function _hill_factor(X, weight, others, n)
+    return ifelse(X == 0, ifelse(n == 1, 1 / others, X^(n - 1)), weight / X)
+end
+
+_hill_dx(X, v, K, n) = n * hillr(X, v, K, n) * _hill_factor(X, hill(X, 1, K, n), K, n)
+
+# Every logarithm in the exponent derivative is weighted by the corresponding
+# power. For n > 0, the limit of X^n * log(X) at zero is zero.
+_hill_log(X) = log(ifelse(X == 0, 1, X))
+_hill_dn(X, v, K, n) = hill(X, v, K, n) * hillr(X, 1, K, n) * (_hill_log(X) - _hill_log(K))
+
+@register_derivative hill(X, v, K, n) 1 _hill_dx(X, v, K, n)
+@register_derivative hill(X, v, K, n) 2 hill(X, 1, K, n)
+@register_derivative hill(X, v, K, n) 3 -_hill_dx(K, v, X, n)
+@register_derivative hill(X, v, K, n) 4 _hill_dn(X, v, K, n)
+
+@register_derivative hillr(X, v, K, n) 1 -_hill_dx(X, v, K, n)
+@register_derivative hillr(X, v, K, n) 2 hillr(X, 1, K, n)
+@register_derivative hillr(X, v, K, n) 3 _hill_dx(K, v, X, n)
+@register_derivative hillr(X, v, K, n) 4 -_hill_dn(X, v, K, n)
+
+_hillar_factor(X, Y, K, n) = _hill_factor(X, hillar(X, Y, 1, K, n), Y + K, n)
+
+@register_derivative hillar(X, Y, v, K, n) 1 n * _hillar_factor(X, Y, K, n) *
+    (hillar(Y, X, v, K, n) + hillar(K, Y, v, X, n))
+@register_derivative hillar(X, Y, v, K, n) 2 -n * hillar(X, Y, v, K, n) * _hillar_factor(Y, X, K, n)
+@register_derivative hillar(X, Y, v, K, n) 3 hillar(X, Y, 1, K, n)
+@register_derivative hillar(X, Y, v, K, n) 4 -n * hillar(X, Y, v, K, n) * _hillar_factor(K, Y, X, n)
+@register_derivative hillar(X, Y, v, K, n) 5 hillar(X, Y, v, K, n) *
+    (hillar(Y, X, 1, K, n) * (_hill_log(X) - _hill_log(Y)) +
+     hillar(K, Y, 1, X, n) * (_hill_log(X) - _hill_log(K)))
 
 # Tuple storing all registered function (for use in various functionalities).
 const registered_funcs = (mm, mmr, hill, hillr, hillar)
+
+# Numerical problems keep the stable Hill calls by default. Explicit expansion
+# and symbolic model constructors still produce the original algebraic expressions.
+function expand_rate_functions(rate, expand)
+    if isnothing(expand)
+        is_mm(expr) = iscall(expr) && operation(expr) in (mm, mmr)
+        hasnode(is_mm, rate) || return rate
+        return replacenode(rate, expr -> is_mm(expr) ? expand_catalyst_function(expr) : expr)
+    end
+    return expand ? expand_registered_functions(rate) : rate
+end
 
 ### Custom CRN FUnction-related Functions ###
 
