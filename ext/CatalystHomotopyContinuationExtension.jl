@@ -1,8 +1,7 @@
 module CatalystHomotopyContinuationExtension
 
 # Fetch packages.
-using Catalyst: Catalyst, ReactionSystem, conservationlaw_constants, conservedequations,
-    isautonomous, ss_ode_model
+using Catalyst: Catalyst, ReactionSystem, conservedequations, isautonomous, ss_ode_model
 using ModelingToolkitBase: ModelingToolkitBase, complete, equations, get_iv, parameters,
     unknowns, @parameters
 using SciMLBase: NonlinearProblem
@@ -10,7 +9,6 @@ using SymbolicUtils: SymbolicUtils, Rewriters, simplify_fractions, substitute, u
     unwrap_const
 using Symbolics: Symbolics, SymbolicT, iscall, wrap, @variables
 using TermInterface: arguments, maketerm, metadata, operation, sorted_arguments
-import DiffEqBase
 import DynamicPolynomials
 import ModelingToolkitBase as MT
 import HomotopyContinuation as HC
