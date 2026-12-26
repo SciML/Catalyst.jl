@@ -4,6 +4,7 @@ $(DocStringExtensions.README)
 module Catalyst
 
 using DocStringExtensions
+using PrecompileTools: @setup_workload, @compile_workload
 using SparseArrays, DiffEqBase, Reexport, Setfield, EnumX
 import SciMLBase
 using LaTeXStrings, Latexify
@@ -413,5 +414,7 @@ include("reactionsystem_serialisation/serialisation_support.jl")
 include("reactionsystem_serialisation/serialise_fields.jl")
 include("reactionsystem_serialisation/serialise_reactionsystem.jl")
 export save_reactionsystem
+
+include("precompile.jl")
 
 end # module

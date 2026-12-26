@@ -2,6 +2,7 @@
 
 ## Unreleased (on master)
 
+- **PERFORMANCE:** Catalyst now precompiles the documented `@reaction_network`-to-`ODEProblem` workflow, reducing first-call compilation time in fresh Julia sessions.
 - **COMPAT:** The HomotopyContinuation extension supports DynamicPolynomials 0.7.
 
 ## 17.2
