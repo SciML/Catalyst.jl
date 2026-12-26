@@ -238,9 +238,6 @@ function get_variables_annotation(rn::ReactionSystem)
     return "Variables:"
 end
 
-# Combines the 3 variables-related functions in a constant tuple.
-const VARIABLES_FS = (seri_has_variables, get_variables_string, get_variables_annotation)
-
 ### Handles Reactions ###
 
 # Checks if the reaction system has any reactions.
@@ -650,6 +647,3 @@ end
 function get_systems_annotation(rn::ReactionSystem)
     return "Subsystems:"
 end
-
-# Combines the 3 systems-related functions in a constant tuple.
-const SYSTEMS_FS = (seri_has_systems, get_systems_string, get_systems_annotation)
