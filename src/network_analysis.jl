@@ -1337,15 +1337,6 @@ function positive_nullspace(M::T; col_order = nothing) where {T <: AbstractMatri
     return T(N)
 end
 
-"""
-    fluxvectors(rs::ReactionSystem)
-
-    See documentation for [`cycles`](@ref).
-"""
-function fluxvectors(rs::ReactionSystem)
-    return cycles(rs)
-end
-
 ### Deficiency one
 
 """
