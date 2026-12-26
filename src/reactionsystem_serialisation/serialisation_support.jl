@@ -21,11 +21,7 @@ macro string_prepend!(input1, input2, string)
     return esc(:($string = $rhs))
 end
 
-# Gets the character at a specific index.
-get_char(str, idx) = collect(str)[idx]
-get_char_end(str, offset) = collect(str)[end + offset]
 # Gets a substring (which is robust to unicode characters like η).
-get_substring(str, idx1, idx2) = String(collect(str)[idx1:idx2])
 get_substring_end(str, idx1, offset) = String(collect(str)[idx1:(end + offset)])
 
 ### Field Serialisation Support Functions ###
