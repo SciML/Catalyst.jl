@@ -7,6 +7,7 @@
   than `λ`. They used to keep the subsystem's own symbols, so models composed from systems with
   poissonians failed to simulate (e.g. with an `UndefVarError`).
 - **COMPAT:** ModelingToolkitBase 1.82 or later is now required.
+- **COMPAT:** The HomotopyContinuation extension supports DynamicPolynomials 0.7.
 
 ## 17.2
 

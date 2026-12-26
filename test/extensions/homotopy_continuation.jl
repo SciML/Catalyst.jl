@@ -2,6 +2,7 @@
 
 # Fetch packages.
 using Catalyst, Test
+import DynamicPolynomials
 import HomotopyContinuation
 
 # Fetch test functions.
@@ -130,6 +131,16 @@ let
 end
 
 ### Other Tests ###
+
+@testset "Mixed polynomial coefficients" begin
+    ext = Base.get_extension(Catalyst, :CatalystHomotopyContinuationExtension)
+    DynamicPolynomials.@polyvar x
+    polys = [i == 1 ? x^2 + 1 : x + 0.5 for i in 1:2]
+    converted = ext.poly_type_convert(polys)
+    @test eltype(converted) === typeof(x + 0.5)
+    @test converted == polys
+    @test ext.poly_type_convert(converted) === converted
+end
 
 # Tests that homotopy continuation can be applied to coupled DAE/CRN systems.
 let
