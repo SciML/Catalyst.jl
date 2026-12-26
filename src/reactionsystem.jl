@@ -170,10 +170,6 @@ function reset!(nps::NetworkProperties{I, V}) where {I, V}
     return nothing
 end
 
-function initialized_conserved(nps::NetworkProperties)
-    return nps.conservedconst !== __UNINITIALIZED_CONSERVED_CONSTS
-end
-
 ### ReactionSystem Constructor Functions ###
 
 # Used to sort the reaction/equation vector as reactions first, equations second.
