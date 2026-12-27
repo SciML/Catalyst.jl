@@ -2,6 +2,9 @@
 
 ## Unreleased (on master)
 
+- **BUGFIX:** Parameterized `ODEProblem` constructors now convert reaction networks
+  before creating the problem, so specialization options such as `NoSpecialize`
+  work with symbolic initial conditions and parameters.
 - **COMPAT:** The HomotopyContinuation extension supports DynamicPolynomials 0.7.
 
 ## 17.2
