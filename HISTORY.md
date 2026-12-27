@@ -2,6 +2,9 @@
 
 ## Unreleased (on master)
 
+- **BUGFIX, TECHNICALLY BREAKING:** `iscomplexbalanced` rejects duplicate and invalid parameter keys
+  and reports incomplete maps before building matrices. Supply one value per parameter, using
+  either its symbolic variable or its name as the key.
 - **COMPAT:** The HomotopyContinuation extension supports DynamicPolynomials 0.7.
 
 ## 17.2
