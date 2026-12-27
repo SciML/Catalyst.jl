@@ -630,28 +630,21 @@ function terminallinkageclasses(rn::ReactionSystem)
     nps = get_networkproperties(rn)
     if isempty(nps.terminallinkageclasses)
         slcs = stronglinkageclasses(rn)
-        tslcs = filter(lc -> isterminal(lc, rn), slcs)
-        nps.terminallinkageclasses = tslcs
+        graph = incidencematgraph(rn)
+        component = Vector{Int}(undef, Graphs.nv(graph))
+        for (i, lc) in enumerate(slcs), v in lc
+            component[v] = i
+        end
+        terminal = trues(length(slcs))
+        for edge in Graphs.edges(graph)
+            i = component[Graphs.src(edge)]
+            if i != component[Graphs.dst(edge)]
+                terminal[i] = false
+            end
+        end
+        nps.terminallinkageclasses = slcs[terminal]
     end
     return nps.terminallinkageclasses
-end
-
-# Helper function for terminallinkageclasses. Given a linkage class and a reaction network, say whether the linkage class is terminal,
-# i.e. all outgoing reactions from complexes in the linkage class produce a complex also in the linkage class
-function isterminal(lc::Vector, rn::ReactionSystem)
-    imat = incidencemat(rn)
-
-    for r in 1:size(imat, 2)
-        # Find the index of the reactant complex for a given reaction
-        s = findfirst(==(-1), @view imat[:, r])
-
-        # If the reactant complex is in the linkage class, check whether the product complex is also in the linkage class. If any of them are not, return false.
-        if s in Set(lc)
-            p = findfirst(==(1), @view imat[:, r])
-            p in Set(lc) ? continue : return false
-        end
-    end
-    return true
 end
 
 function isforestlike(rn::ReactionSystem)

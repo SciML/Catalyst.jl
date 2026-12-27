@@ -213,6 +213,38 @@ let
     @test issubset([[3,4], [5,6,7]], tslcs)
 end
 
+# Test terminal linkage classes with both dense and sparse incidence matrices.
+let
+    for sparse in (false, true)
+        rn = @reaction_network begin
+            (k1, k2), A <--> B
+            k3, B --> C
+            k4, B --> C
+            (k5, k6), C <--> D
+            k7, 0 --> E
+        end
+
+        reactioncomplexes(rn; sparse)
+        tslcs = @inferred terminallinkageclasses(rn)
+        @test issetequal(tslcs, [[3, 4], [6]])
+    end
+end
+
+# Test that classifying cached strong linkage classes avoids per-reaction allocations.
+let
+    t = default_t()
+    @parameters k
+    @species X(t)[1:40]
+    xs = collect(X)
+    rxs = [Reaction(k, [xs[i]], [xs[i + 1]]) for i in 1:(length(xs) - 1)]
+    rn = ReactionSystem(rxs, t, xs, [k]; name = :chain)
+
+    tslcs = terminallinkageclasses(rn)
+    @test tslcs == [[40]]
+    empty!(tslcs)
+    @test (@allocated terminallinkageclasses(rn)) < 16_384
+end
+
 # Cycle Test: Open Reaction Network
 let
     rn = @reaction_network begin
