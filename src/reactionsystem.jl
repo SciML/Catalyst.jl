@@ -829,15 +829,18 @@ function symbolic_affect_matches(aff1, aff2)
     return issetequal(aff1.affect, aff2.affect) && issetequal(aff1.discrete_parameters, aff2.discrete_parameters)
 end
 
-# Compare two SymbolicContinuousCallbacks by their conditions and affects.
+# Compare two SymbolicContinuousCallbacks by their conditions, affects, and options.
 function continuous_event_matches(evt1, evt2)
+    isequal(evt1.rootfind, evt2.rootfind) || return false
+    evt1.initialize_save_discretes == evt2.initialize_save_discretes || return false
     return issetequal(evt1.conditions, evt2.conditions) &&
         symbolic_affect_matches(evt1.affect, evt2.affect) &&
         symbolic_affect_matches(evt1.affect_neg, evt2.affect_neg)
 end
 
-# Compare two SymbolicDiscreteCallbacks by their conditions and affects.
+# Compare two SymbolicDiscreteCallbacks by their conditions, affects, and saving option.
 function discrete_event_matches(evt1, evt2)
+    evt1.initialize_save_discretes == evt2.initialize_save_discretes || return false
     return isequal(evt1.conditions, evt2.conditions) && symbolic_affect_matches(evt1.affect, evt2.affect)
 end
 
@@ -862,7 +865,7 @@ end
         debug = false)
 
 Tests whether the underlying species, parameters and reactions are the same in the two
-[`ReactionSystem`](@ref)s. Ignores the names of the systems in testing equality.
+[`ReactionSystem`](@ref)s.
 
 Notes:
 - This function is primarily intended for testing purposes and is considered internal. It
@@ -870,7 +873,8 @@ Notes:
     others may want.
 - *Does not* currently simplify rates, so a rate of `A^2+2*A+1` would be considered
     different than `(A+1)^2`.
-- `ignorenames = false` is used when checking equality of sub and parent systems.
+- By default, system and subsystem names are ignored. Pass `ignorenames = false` to
+    compare names at each level.
 - Does not check that `parent` systems are the same.
 - Pass `debug = true` to print out the field that caused the two systems to be considered
     different.
