@@ -2,6 +2,7 @@
 
 ## Unreleased (on master)
 
+- **PERFORMANCE:** `terminallinkageclasses` finds terminal components in one pass over the reaction graph instead of repeatedly scanning the incidence matrix.
 - **COMPAT:** The HomotopyContinuation extension supports DynamicPolynomials 0.7.
 
 ## 17.2
