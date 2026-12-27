@@ -30,7 +30,9 @@ _hill_power(x, scale, n) = n < 1 ? x^n / scale^n : (x / scale)^n
 # power so that v is multiplied in before the second half of the power.
 function _hill_numerator(v, r, x, scale, n)
     if r isa AbstractFloat && r < floatmin(typeof(r)) && x > 0
-        half = _hill_power(x, scale, oftype(r, n) / 2)
+        # The amplitude may have a wider range than the concentrations.
+        T = v isa AbstractFloat ? promote_type(typeof(v), typeof(r)) : typeof(r)
+        half = _hill_power(T(x), T(scale), T(n) / 2)
         return (v * half) * half
     end
     return v * r
@@ -84,13 +86,21 @@ function hillar(X, Y, v, K, n)
 end
 @register_symbolic hillar(X, Y, v, K, n)
 
-# A normalized power divided by its base is X^(n - 1) / sum(powers).
-# At zero, use the limiting value instead of dividing by X.
-function _hill_factor(X, weight, others, n)
-    return ifelse(X == 0, ifelse(n == 1, 1 / others, X^(n - 1)), weight / X)
+# Scale X^(n - 1) directly. Computing X^n first can lose a representable
+# slope, while forming 1 / X can overflow for very small concentrations.
+function _hill_factor(X, n, others...)
+    scale = max(abs(X), abs.(others)...)
+    # Keep the ratio intact when Symbolics simplifies a literal n = 2.
+    # Otherwise (X / scale) / scale becomes X / scale^2.
+    x = ifelse(X == scale, 1, X / scale)
+    denom = x^n + sum(z -> (z / scale)^n, others)
+    # For a fractional exponent the ratio itself can underflow before
+    # taking a negative power. Keep the two powers separate in that case.
+    slope = ifelse(n < 1, X^(n - 1) / scale^n, x^(n - 1) / scale)
+    return n * slope / denom
 end
 
-_hill_dx(X, v, K, n) = n * hillr(X, v, K, n) * _hill_factor(X, hill(X, 1, K, n), K, n)
+_hill_dx(X, v, K, n) = hillr(X, v, K, n) * _hill_factor(X, n, K)
 
 # Every logarithm in the exponent derivative is weighted by the corresponding
 # power. For n > 0, the limit of X^n * log(X) at zero is zero.
@@ -107,13 +117,11 @@ _hill_dn(X, v, K, n) = hill(X, v, K, n) * hillr(X, 1, K, n) * (_hill_log(X) - _h
 @register_derivative hillr(X, v, K, n) 3 _hill_dx(K, v, X, n)
 @register_derivative hillr(X, v, K, n) 4 -_hill_dn(X, v, K, n)
 
-_hillar_factor(X, Y, K, n) = _hill_factor(X, hillar(X, Y, 1, K, n), Y + K, n)
-
-@register_derivative hillar(X, Y, v, K, n) 1 n * _hillar_factor(X, Y, K, n) *
+@register_derivative hillar(X, Y, v, K, n) 1 _hill_factor(X, n, Y, K) *
     (hillar(Y, X, v, K, n) + hillar(K, Y, v, X, n))
-@register_derivative hillar(X, Y, v, K, n) 2 -n * hillar(X, Y, v, K, n) * _hillar_factor(Y, X, K, n)
+@register_derivative hillar(X, Y, v, K, n) 2 -hillar(X, Y, v, K, n) * _hill_factor(Y, n, X, K)
 @register_derivative hillar(X, Y, v, K, n) 3 hillar(X, Y, 1, K, n)
-@register_derivative hillar(X, Y, v, K, n) 4 -n * hillar(X, Y, v, K, n) * _hillar_factor(K, Y, X, n)
+@register_derivative hillar(X, Y, v, K, n) 4 -hillar(X, Y, v, K, n) * _hill_factor(K, n, Y, X)
 @register_derivative hillar(X, Y, v, K, n) 5 hillar(X, Y, v, K, n) *
     (hillar(Y, X, 1, K, n) * (_hill_log(X) - _hill_log(Y)) +
      hillar(K, Y, 1, X, n) * (_hill_log(X) - _hill_log(K)))

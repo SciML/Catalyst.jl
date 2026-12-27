@@ -2,6 +2,7 @@
 
 # Fetch packages.
 using Catalyst, Test, LinearAlgebra
+import DiffEqNoiseProcess  # Required for SDEProblem code generation.
 using ModelingToolkitBase: get_continuous_events, get_discrete_events, Pre
 const MT = ModelingToolkitBase
 using Symbolics: derivative, build_function
@@ -47,11 +48,12 @@ include("../test_functions.jl")
     @test hill(1e-300, 1, 1e300, 0.5) ≈ 1e-300
     @test hill(1e-200, 1e200, 1e200, 1) ≈ 1e-200
     @test hillar(1e-200, 1e200, 1e200, 1e200, 1) ≈ 5e-201
+    @test hill(1.0f-20, 1e200, 1.0f20, 4) ≈ 1e40 rtol = 1e-6
     @test hill(2.0, 3, 1.0, -2) ≈ 3 / 5
     @test hill(0.0, 1, 0.0, 0) == 0.5
 end
 
-@testset "Hill rates in generated ODEs" begin
+@testset "Hill rates in numerical problems" begin
     rn = @reaction_network begin
         hill(X, v, K, n), 0 --> X
     end
@@ -61,6 +63,21 @@ end
         @test only(prob.f(prob.u0, prob.p, 0.0)) == 0.5
         @test only(prob.f.jac(prob.u0, prob.p, 0.0)) ≈ 2.5 / s
         @test only(prob.f.jac([0.0], prob.p, 0.0)) == 0.0
+    end
+    u0, p = [:X => 1e40], [:v => 1.0, :K => 1e40, :n => 10.0]
+    sprob = SDEProblem(rn, u0, (0.0, 1.0), p)
+    @test only(sprob.f(sprob.u0, sprob.p, 0.0)) == 0.5
+    @test only(sprob.g(sprob.u0, sprob.p, 0.0)) ≈ sqrt(0.5)
+    nlprob = NonlinearProblem(rn, u0, p)
+    @test only(nlprob.f(nlprob.u0, nlprob.p)) == 0.5
+    ssprob = SteadyStateProblem(rn, u0, p)
+    @test only(ssprob.f(ssprob.u0, ssprob.p, 0.0)) == 0.5
+
+    # An integer population can overflow before division in a jump propensity.
+    for constructor in (JumpProblem, HybridProblem)
+        jp = constructor(rn, [:X => 10^9], (0.0, 1.0), [:v => 1.0, :K => 1e9, :n => 40.0])
+        rate = only(jp.discrete_jump_aggregation.rates)
+        @test rate(jp.prob.u0, jp.prob.p, 0.0) == 0.5
     end
 end
 
@@ -113,6 +130,12 @@ let
     @test isequal(derivative(Catalyst.mmr(X, v, K), v), K / (K + X))
     @test isequal(derivative(Catalyst.mmr(X, v, K), K), v * X / (K + X)^2)
 
+    # A literal exponent lets Symbolics simplify powers before code generation.
+    dx = build_function(derivative(hill(X, 1, K, 2), X), X, K; expression = Val{false})
+    for s in (1e200, 1e-200)
+        @test dx(s, 2s) ≈ 8 / 25 / s
+    end
+
     # Compare each registered partial with the derivative of the algebraic formula.
     # Evaluate the latter in high precision so its intermediate powers stay in range.
     for (rate, args) in ((hill, [X, v, K, n]), (hillr, [X, v, K, n]),
@@ -132,8 +155,14 @@ let
         at_zero = rate === hillar ? [0.0, 3.0, 2.0, 2.0, 1.0] : [0.0, 2.0, 2.0, 1.0]
         @test first(actual(at_zero)) ≈ first(reference(at_zero))
         @test last(actual(at_zero)) == 0
+        # The rate can round to zero while its slope is still representable.
+        for x in (1e-200, 1e-308)
+            tiny = rate === hillar ? [x, 0.0, 1.0, 1.0, 2.0] : [x, 1.0, 1.0, 2.0]
+            @test first(actual(tiny)) ≈ (rate === hillr ? -2x : 2x)
+        end
         if rate === hillar
             @test last(actual([2.0, 0.0, 1.0, 1.0, 2.0])) ≈ 4log(2) / 25
+            @test actual([1.0, 1e-200, 1.0, 0.0, 2.0])[2] ≈ -2e-200
         end
     end
 end

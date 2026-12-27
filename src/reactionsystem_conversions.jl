@@ -1,7 +1,7 @@
 ### ODE & SDE Assembly ###
 
 """
-    oderatelaw(rx; combinatoric_ratelaw=true)
+    oderatelaw(rx; combinatoric_ratelaw=true, expand_catalyst_funs=true)
 
 Given a [`Reaction`](@ref), return the symbolic reaction rate law used in
 generated ODEs for the reaction. Note, for a reaction defined by
@@ -21,6 +21,8 @@ Notes:
     rate law, i.e. for `2S -> 0` at rate `k` the ratelaw would be `k*S^2/2!`. If
     `combinatoric_ratelaw=false` then the ratelaw is `k*S^2`, i.e. the scaling
     factor is ignored.
+- `expand_catalyst_funs=true` expands all registered Catalyst rate functions. Use
+  `false` to preserve them or `nothing` to expand only `mm` and `mmr`.
 """
 function oderatelaw(rx; combinatoric_ratelaw = true, expand_catalyst_funs = true)
     @unpack rate, substrates, substoich, only_use_rate = rx
@@ -271,7 +273,7 @@ end
 ### Jumps Assembly ###
 
 """
-    jumpratelaw(rx; combinatoric_ratelaw=true)
+    jumpratelaw(rx; combinatoric_ratelaw=true, expand_catalyst_funs=true)
 
 Given a [`Reaction`](@ref), return the symbolic reaction rate law used in
 generated stochastic chemical kinetics model SSAs for the reaction. Note,
@@ -293,6 +295,8 @@ Notes:
   0` at rate `k` the ratelaw would be `k*S*(S-1)/2`. If `combinatoric_ratelaw=false` then
   the ratelaw is `k*S*(S-1)`, i.e. the rate law is not normalized by the scaling
   factor.
+- `expand_catalyst_funs=true` expands all registered Catalyst rate functions. Use
+  `false` to preserve them or `nothing` to expand only `mm` and `mmr`.
 """
 function jumpratelaw(rx; combinatoric_ratelaw = true, expand_catalyst_funs = true)
     @unpack rate, substrates, substoich, only_use_rate = rx
@@ -1344,8 +1348,8 @@ end
     NonlinearProblem(rs::ReactionSystem, u0, p = NullParameters(), args...;
         name = nameof(rs), combinatoric_ratelaws = get_combinatoric_ratelaws(rs),
         remove_conserved = false, checks = false, check_length = false,
-        mtkcompile = remove_conserved, all_differentials_permitted = false,
-        kwargs...)
+        expand_catalyst_funs = nothing, mtkcompile = false,
+        all_differentials_permitted = false, kwargs...)
 
 Create a `NonlinearProblem` for steady states of a [`ReactionSystem`](@ref).
 
