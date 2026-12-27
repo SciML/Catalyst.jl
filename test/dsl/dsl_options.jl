@@ -973,6 +973,32 @@ let
     @test length(unknowns(rn2)) == 2
 end
 
+@testset "Interpolated species used only by observables" begin
+    @species A1(t) A2(t)
+    @parameters p1 p2
+    A_rate = p1 * A1
+    B_rate = p2 * p1 * A1
+    rn = @reaction_network begin
+        @combinatoric_ratelaws false
+        @observables begin
+            total_A ~ $A1 + $A2
+            Tree ~ $A1 * $p1 - $A2 * ($p2 - $p1)
+        end
+        $B_rate, B => A
+        $A_rate, 0 => A
+    end
+    @test issetequal(species(rn), [rn.A, rn.B, A1, A2])
+    @test issetequal(unknowns(rn), [rn.A, rn.B, A1, A2])
+    @test issetequal(parameters(rn), [p1, p2])
+    @test issetequal(observed(rn), [rn.total_A ~ A1 + A2, rn.Tree ~ A1 * p1 - A2 * (p2 - p1)])
+
+    sys = jump_model(rn)
+    @test isempty(equations(sys))
+    @test length(ModelingToolkitBase.jumps(sys)) == 2
+    @test issetequal(unknowns(sys), unknowns(rn))
+    @test issetequal(observed(sys), observed(rn))
+end
+
 # Tests specific declaration of observables as species/variables.
 let
     rn = @reaction_network begin
