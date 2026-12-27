@@ -1348,8 +1348,9 @@ end
     NonlinearProblem(rs::ReactionSystem, u0, p = NullParameters(), args...;
         name = nameof(rs), combinatoric_ratelaws = get_combinatoric_ratelaws(rs),
         remove_conserved = false, checks = false, check_length = false,
-        expand_catalyst_funs = nothing, mtkcompile = false,
-        all_differentials_permitted = false, kwargs...)
+        expand_catalyst_funs = nothing,
+        mtkcompile = remove_conserved, all_differentials_permitted = false,
+        kwargs...)
 
 Create a `NonlinearProblem` for steady states of a [`ReactionSystem`](@ref).
 

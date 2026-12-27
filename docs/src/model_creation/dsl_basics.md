@@ -290,17 +290,6 @@ Catalyst comes with the following predefined functions:
 - The repressive Hill function: $hillr(X,v,K,n) = v * (K^n)/(X^n + K^n)$.
 - The activating/repressive Hill function: $hillar(X,Y,v,K,n) = v * (X^n)/(X^n + Y^n + K^n)$.
 
-For nonnegative concentrations and positive exponents, the Hill functions scale the inputs
-to avoid overflow and underflow. For example, `hill(1e40, 1, 1e40, 10)` returns `0.5`
-even though `1e40^10` overflows in `Float64`.
-
-Numerical problem constructors such as `ODEProblem(rn, ...)` preserve Hill calls by default
-and expand `mm` and `mmr`. Set `expand_catalyst_funs = true` to expand all five functions
-into the formulas above, or `false` to keep all five calls. Symbolic model constructors
-such as `ode_model(rn)` expand all five by default. If you build a model before creating
-a numerical problem, use `ode_model(rn; expand_catalyst_funs = false)` to retain the
-scaled evaluation.
-
 ### [Registration of non-algebraic functions](@id dsl_description_nonconstant_rates_function_registration)
 Previously we showed how user-defined functions [can be used in rates directly](@ref dsl_description_nonconstant_rates_available_functions). For functions containing more complicated syntax (e.g. `for` loops or `if` statements), we must add an additional step: registering it using the `@register_symbolic` macro. Below we define a non-standard function of one variable. Next, we register it using `@register_symbolic`, after which we can use it within the DSL.
 ```@example dsl_basics
