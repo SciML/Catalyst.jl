@@ -66,11 +66,7 @@ run_qa(
     #                        methods leave `T` unbound on the Array branch
     #   - undefined_exports: `Variable` is reexported (via `@reexport using
     #                        ModelingToolkitBase`) but no longer defined upstream
-    # `persistent_tasks` errors before it can run: Aqua >= 0.8.17 requires a
-    # Project.toml for every dependency (JuliaTesting/Aqua.jl#404), but TreeViews, a
-    # HomotopyContinuation dependency, only has a REQUIRE file. Re-enable once that
-    # Aqua issue is resolved.
-    aqua_broken = (:ambiguities, :unbound_args, :undefined_exports, :persistent_tasks),
+    aqua_broken = (:ambiguities, :unbound_args, :undefined_exports),
     # Pre-existing JET typo-mode findings tracked in SciML/Catalyst.jl#1496. They are
     # latent on master (reproduce byte-identical on the unmodified base) and were never
     # caught before because Catalyst had no JET check. JET surfaces them only on the
