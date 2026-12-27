@@ -1,7 +1,7 @@
 ### ODE & SDE Assembly ###
 
 """
-    oderatelaw(rx; combinatoric_ratelaw=true)
+    oderatelaw(rx; combinatoric_ratelaw=true, expand_catalyst_funs=true)
 
 Given a [`Reaction`](@ref), return the symbolic reaction rate law used in
 generated ODEs for the reaction. Note, for a reaction defined by
@@ -21,11 +21,12 @@ Notes:
     rate law, i.e. for `2S -> 0` at rate `k` the ratelaw would be `k*S^2/2!`. If
     `combinatoric_ratelaw=false` then the ratelaw is `k*S^2`, i.e. the scaling
     factor is ignored.
+- `expand_catalyst_funs=true` expands all registered Catalyst rate functions. Use
+  `false` to preserve them or `nothing` to expand only `mm` and `mmr`.
 """
 function oderatelaw(rx; combinatoric_ratelaw = true, expand_catalyst_funs = true)
     @unpack rate, substrates, substoich, only_use_rate = rx
-    rl = rate
-    expand_catalyst_funs && (rl = expand_registered_functions(rl))
+    rl = expand_rate_functions(rate, expand_catalyst_funs)
 
     # if the stoichiometric coefficients are not integers error if asking to scale rates
     !all(s -> s isa Union{Integer, SymbolicT}, substoich) &&
@@ -272,7 +273,7 @@ end
 ### Jumps Assembly ###
 
 """
-    jumpratelaw(rx; combinatoric_ratelaw=true)
+    jumpratelaw(rx; combinatoric_ratelaw=true, expand_catalyst_funs=true)
 
 Given a [`Reaction`](@ref), return the symbolic reaction rate law used in
 generated stochastic chemical kinetics model SSAs for the reaction. Note,
@@ -294,12 +295,13 @@ Notes:
   0` at rate `k` the ratelaw would be `k*S*(S-1)/2`. If `combinatoric_ratelaw=false` then
   the ratelaw is `k*S*(S-1)`, i.e. the rate law is not normalized by the scaling
   factor.
+- `expand_catalyst_funs=true` expands all registered Catalyst rate functions. Use
+  `false` to preserve them or `nothing` to expand only `mm` and `mmr`.
 """
 function jumpratelaw(rx; combinatoric_ratelaw = true, expand_catalyst_funs = true)
     @unpack rate, substrates, substoich, only_use_rate = rx
 
-    rl = rate
-    expand_catalyst_funs && (rl = expand_registered_functions(rl))
+    rl = expand_rate_functions(rate, expand_catalyst_funs)
 
     if !only_use_rate
         coef = eltype(substoich) <: Number ? one(eltype(substoich)) : 1
@@ -1275,7 +1277,7 @@ end
         check_length = false, name = nameof(rs),
         combinatoric_ratelaws = get_combinatoric_ratelaws(rs),
         include_zero_odes = true, remove_conserved = false, checks = false,
-        expand_catalyst_funs = true, mtkcompile = false,
+        expand_catalyst_funs = nothing, mtkcompile = false,
         use_jump_ratelaws = false, kwargs...)
 
 Create an `ODEProblem` from a [`ReactionSystem`](@ref).
@@ -1294,6 +1296,8 @@ maps, such as `[:S => 1.0]` and `[:k => 0.1]`.
 
 # Keyword Arguments
 - `combinatoric_ratelaws`: Use combinatoric mass-action rate laws.
+- `expand_catalyst_funs`: By default (`nothing`), keep Hill calls and expand `mm` and `mmr`.
+  Use `true` to expand all five functions or `false` to keep them all.
 - `include_zero_odes`: Include zero right-hand-side equations.
 - `remove_conserved`: Eliminate conservation laws before problem construction.
 - `mtkcompile`: Apply `ModelingToolkitBase.mtkcompile` before constructing the
@@ -1319,7 +1323,7 @@ function DiffEqBase.ODEProblem(
         check_length = false, name = nameof(rs),
         combinatoric_ratelaws = get_combinatoric_ratelaws(rs),
         include_zero_odes = true, remove_conserved = false, checks = false,
-        expand_catalyst_funs = true, mtkcompile = false,
+        expand_catalyst_funs = nothing, mtkcompile = false,
         use_jump_ratelaws = false, kwargs...
     )
     osys = ode_model(
@@ -1344,6 +1348,7 @@ end
     NonlinearProblem(rs::ReactionSystem, u0, p = NullParameters(), args...;
         name = nameof(rs), combinatoric_ratelaws = get_combinatoric_ratelaws(rs),
         remove_conserved = false, checks = false, check_length = false,
+        expand_catalyst_funs = nothing,
         mtkcompile = remove_conserved, all_differentials_permitted = false,
         kwargs...)
 
@@ -1359,6 +1364,8 @@ compiled, and then passed to SciMLBase's nonlinear problem constructor.
 
 # Keyword Arguments
 - `combinatoric_ratelaws`: Use combinatoric mass-action rate laws.
+- `expand_catalyst_funs`: By default (`nothing`), keep Hill calls and expand `mm` and `mmr`.
+  Use `true` to expand all five functions or `false` to keep them all.
 - `remove_conserved`: Replace one steady-state equation per conservation law by
   its conserved quantity.
 - `mtkcompile`: Apply structural simplification before problem construction.
@@ -1381,7 +1388,7 @@ function DiffEqBase.NonlinearProblem(
         rs::ReactionSystem, u0,
         p = DiffEqBase.NullParameters(), args...;
         name = nameof(rs), combinatoric_ratelaws = get_combinatoric_ratelaws(rs),
-        remove_conserved = false, checks = false, check_length = false, expand_catalyst_funs = true,
+        remove_conserved = false, checks = false, check_length = false, expand_catalyst_funs = nothing,
         mtkcompile = false, all_differentials_permitted = false, kwargs...
     )
     nlsys = ss_ode_model(
@@ -1401,7 +1408,7 @@ end
         name = nameof(rs), combinatoric_ratelaws = get_combinatoric_ratelaws(rs),
         include_zero_odes = true, checks = false, check_length = false,
         remove_conserved = false, mtkcompile = false,
-        expand_catalyst_funs = true, use_legacy_noise = true,
+        expand_catalyst_funs = nothing, use_legacy_noise = true,
         use_jump_ratelaws = false, kwargs...)
 
 Create an `SDEProblem` from a [`ReactionSystem`](@ref).
@@ -1418,6 +1425,8 @@ Brownian terms through `ModelingToolkitBase.mtkcompile`.
 
 # Keyword Arguments
 - `combinatoric_ratelaws`: Use combinatoric mass-action rate laws.
+- `expand_catalyst_funs`: By default (`nothing`), keep Hill calls and expand `mm` and `mmr`.
+  Use `true` to expand all five functions or `false` to keep them all.
 - `remove_conserved`: Eliminate conservation laws before problem construction.
 - `mtkcompile`: Apply structural simplification. This is required for algebraic
   equations and user-declared Brownian variables.
@@ -1442,7 +1451,7 @@ function DiffEqBase.SDEProblem(
         name = nameof(rs), combinatoric_ratelaws = get_combinatoric_ratelaws(rs),
         include_zero_odes = true, checks = false, check_length = false,
         remove_conserved = false, mtkcompile = false,
-        expand_catalyst_funs = true, use_legacy_noise = true,
+        expand_catalyst_funs = nothing, use_legacy_noise = true,
         use_jump_ratelaws = false, kwargs...
     )
 
@@ -1519,7 +1528,7 @@ end
 """
     JumpProblem(rs::ReactionSystem, u0, tspan, p = NullParameters();
         name = nameof(rs), combinatoric_ratelaws = get_combinatoric_ratelaws(rs),
-        expand_catalyst_funs = true, save_positions = (true, true),
+        expand_catalyst_funs = nothing, save_positions = (true, true),
         checks = false, kwargs...)
 
 Create a `JumpProblem` from a pure-jump [`ReactionSystem`](@ref).
@@ -1536,6 +1545,8 @@ mix jump-scale reactions with ODE-scale or SDE-scale reactions, use
 
 # Keyword Arguments
 - `combinatoric_ratelaws`: Use combinatoric mass-action propensities.
+- `expand_catalyst_funs`: By default (`nothing`), keep Hill calls and expand `mm` and `mmr`.
+  Use `true` to expand all five functions or `false` to keep them all.
 - `save_positions`: Save solution values before and after variable-rate jumps.
 - `kwargs...`: Forwarded to the underlying `JumpProblem` constructor.
 
@@ -1555,7 +1566,7 @@ function JumpProcesses.JumpProblem(
         p = DiffEqBase.NullParameters();
         name = nameof(rs),
         combinatoric_ratelaws = get_combinatoric_ratelaws(rs),
-        expand_catalyst_funs = true,
+        expand_catalyst_funs = nothing,
         save_positions = (true, true),
         checks = false,
         kwargs...
@@ -1609,6 +1620,8 @@ For SDE+Jump combinations, the returned `JumpProblem` wraps an `SDEProblem` inte
 - `default_scale = PhysicalScale.Jump`: Fallback for reactions with `PhysicalScale.Auto`.
   Defaults to `Jump` so that only reactions explicitly tagged as ODE/SDE are treated as continuous.
 - `combinatoric_ratelaws = get_combinatoric_ratelaws(rs)`: Use factorial/binomial scaling.
+- `expand_catalyst_funs`: By default (`nothing`), keep Hill calls and expand `mm` and `mmr`.
+  Use `true` to expand all five functions or `false` to keep them all.
 - `save_positions = (true, true)`: For VariableRateJumps, save before/after jump.
 - `mtkcompile = false`: Apply structural simplification (required for algebraic equations).
 - `use_jump_ratelaws = false`: if `true`, both drift and diffusion use the jump/stochastic
@@ -1654,7 +1667,7 @@ function HybridProblem(
         physical_scales = nothing,
         default_scale = PhysicalScale.Jump,
         combinatoric_ratelaws = get_combinatoric_ratelaws(rs),
-        expand_catalyst_funs = true,
+        expand_catalyst_funs = nothing,
         save_positions = (true, true),
         checks = false,
         mtkcompile = false,
@@ -1727,7 +1740,7 @@ end
         check_length = false, name = nameof(rs),
         combinatoric_ratelaws = get_combinatoric_ratelaws(rs),
         remove_conserved = false, include_zero_odes = true, checks = false,
-        expand_catalyst_funs = true, mtkcompile = false, kwargs...)
+        expand_catalyst_funs = nothing, mtkcompile = false, kwargs...)
 
 Create a `SteadyStateProblem` from a [`ReactionSystem`](@ref).
 
@@ -1741,6 +1754,8 @@ constructs a SciML steady-state problem from it.
 
 # Keyword Arguments
 - `combinatoric_ratelaws`: Use combinatoric mass-action rate laws.
+- `expand_catalyst_funs`: By default (`nothing`), keep Hill calls and expand `mm` and `mmr`.
+  Use `true` to expand all five functions or `false` to keep them all.
 - `remove_conserved`: Eliminate conservation laws before problem construction.
 - `mtkcompile`: Apply structural simplification before problem construction.
 - `kwargs...`: Forwarded to the underlying `SteadyStateProblem` constructor.
@@ -1762,7 +1777,7 @@ function DiffEqBase.SteadyStateProblem(
         check_length = false, name = nameof(rs),
         combinatoric_ratelaws = get_combinatoric_ratelaws(rs),
         remove_conserved = false, include_zero_odes = true, checks = false,
-        expand_catalyst_funs = true, mtkcompile = false, kwargs...
+        expand_catalyst_funs = nothing, mtkcompile = false, kwargs...
     )
     osys = ode_model(
         rs; name, combinatoric_ratelaws, include_zero_odes, checks,

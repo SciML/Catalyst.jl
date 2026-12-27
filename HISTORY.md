@@ -2,6 +2,10 @@
 
 ## Unreleased (on master)
 
+- **BUGFIX:** `hill`, `hillr`, and `hillar` avoid overflow and underflow from raising large
+  or small concentrations to positive powers (#1187). Numerical problem constructors now
+  keep these calls by default. Use `expand_catalyst_funs = true` for the previous algebraic
+  expansion.
 - **COMPAT:** The HomotopyContinuation extension supports DynamicPolynomials 0.7.
 
 ## 17.2

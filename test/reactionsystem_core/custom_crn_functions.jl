@@ -2,9 +2,10 @@
 
 # Fetch packages.
 using Catalyst, Test, LinearAlgebra
+import DiffEqNoiseProcess  # Required for SDEProblem code generation.
 using ModelingToolkitBase: get_continuous_events, get_discrete_events, Pre
 const MT = ModelingToolkitBase
-using Symbolics: derivative
+using Symbolics: derivative, build_function
 using SymbolicUtils: _iszero
 
 # Sets stable rng number.
@@ -19,6 +20,66 @@ include("../test_functions.jl")
 
 
 ### Basic Tests ###
+
+# Computing the individual powers can overflow or underflow even for bounded rates (#1187).
+@testset "Hill rates at extreme scales" begin
+    for T in (Float32, Float64, BigFloat), s in (T(1e10), T(1e-10))
+        @test (hill(s, 1, s, 40)::T) == T(0.5)
+        @test hillr(s, 1, s, 40) == T(0.5)
+        @test hillar(s, s, 1, s, 40) ≈ one(T) / 3
+    end
+    for s in (1e40, 1e-40)
+        @test hill(s, 1, s, 10) == 0.5
+        @test hillr(s, 1, s, 10) == 0.5
+        @test hillar(s, s, 1, s, 10) ≈ 1 / 3
+        @test hill(s, 3, 2s, 10) ≈ 3 / 1025
+        @test hillr(s, 3, 2s, 10) ≈ 3072 / 1025
+        @test hillar(s, 2s, 3, s, 10) ≈ 3 / 1026
+        @test hillar(2s, s, 3, s, 10) ≈ 3072 / 1026
+        @test hillar(s, s, 3, 2s, 10) ≈ 3 / 1026
+    end
+    @test hill(0.0, 2, 1e-40, 10) == 0
+    @test hillr(0.0, 2, 1e-40, 10) == 2
+    @test hill(1e40, 2, 0.0, 10) == 2
+    @test isnan(hill(0.0, 1, 0.0, 2))
+    @test isnan(hillar(0.0, 0.0, 1, 0.0, 2))
+    @test hill(-2.0, 1, 1.0, 3) ≈ 8 / 7
+    @test hill(4.0, 3, 1.0, 0.5) ≈ 2
+    @test hill(1e-300, 1, 1e300, 0.5) ≈ 1e-300
+    @test hill(1e-200, 1e200, 1e200, 1) ≈ 1e-200
+    @test hillar(1e-200, 1e200, 1e200, 1e200, 1) ≈ 5e-201
+    @test hill(1.0f-20, 1e200, 1.0f20, 4) ≈ 1e40 rtol = 1e-6
+    @test hill(2.0, 3, 1.0, -2) ≈ 3 / 5
+    @test hill(0.0, 1, 0.0, 0) == 0.5
+end
+
+@testset "Hill rates in numerical problems" begin
+    rn = @reaction_network begin
+        hill(X, v, K, n), 0 --> X
+    end
+    for s in (1e40, 1e-40)
+        prob = ODEProblem(rn, [:X => s], (0.0, 1.0), [:v => 1.0, :K => s, :n => 10.0];
+            jac = true)
+        @test only(prob.f(prob.u0, prob.p, 0.0)) == 0.5
+        @test only(prob.f.jac(prob.u0, prob.p, 0.0)) ≈ 2.5 / s
+        @test only(prob.f.jac([0.0], prob.p, 0.0)) == 0.0
+    end
+    u0, p = [:X => 1e40], [:v => 1.0, :K => 1e40, :n => 10.0]
+    sprob = SDEProblem(rn, u0, (0.0, 1.0), p)
+    @test only(sprob.f(sprob.u0, sprob.p, 0.0)) == 0.5
+    @test only(sprob.g(sprob.u0, sprob.p, 0.0)) ≈ sqrt(0.5)
+    nlprob = NonlinearProblem(rn, u0, p)
+    @test only(nlprob.f(nlprob.u0, nlprob.p)) == 0.5
+    ssprob = SteadyStateProblem(rn, u0, p)
+    @test only(ssprob.f(ssprob.u0, ssprob.p, 0.0)) == 0.5
+
+    # An integer population can overflow before division in a jump propensity.
+    for constructor in (JumpProblem, HybridProblem)
+        jp = constructor(rn, [:X => 10^9], (0.0, 1.0), [:v => 1.0, :K => 1e9, :n => 40.0])
+        rate = only(jp.discrete_jump_aggregation.rates)
+        @test rate(jp.prob.u0, jp.prob.p, 0.0) == 0.5
+    end
+end
 
 # Compares network written with and without special functions.
 let
@@ -56,7 +117,7 @@ let
     end
 end
 
-# Compares the symbolic derivatives with their manually computed forms.
+# Checks the registered derivatives.
 let
     @variables X Y
     @parameters v K n
@@ -69,36 +130,58 @@ let
     @test isequal(derivative(Catalyst.mmr(X, v, K), v), K / (K + X))
     @test isequal(derivative(Catalyst.mmr(X, v, K), K), v * X / (K + X)^2)
 
-    @test isequal(derivative(Catalyst.hill(X, v, K, n), X),
-                  n * v * (K^n) * (X^(n - 1)) / (K^n + X^n)^2)
-    @test isequal(derivative(Catalyst.hill(X, v, K, n), v), X^n / (K^n + X^n))
-    @test isequal(derivative(Catalyst.hill(X, v, K, n), K),
-                  -n * v * (K^(n - 1)) * (X^n) / (K^n + X^n)^2)
-    @test isequal(derivative(Catalyst.hill(X, v, K, n), n),
-                  v * (X^n) * (K^n) * (log(X) - log(K)) / (K^n + X^n)^2)
+    # A literal exponent lets Symbolics simplify powers before code generation.
+    dx = build_function(derivative(hill(X, 1, K, 2), X), X, K; expression = Val{false})
+    for s in (1e200, 1e-200)
+        @test dx(s, 2s) ≈ 8 / 25 / s
+    end
 
-    @test isequal(derivative(Catalyst.hillr(X, v, K, n), X),
-                  -n * v * (K^n) * (X^(n - 1)) / (K^n + X^n)^2)
-    @test isequal(derivative(Catalyst.hillr(X, v, K, n), v), K^n / (K^n + X^n))
-    @test isequal(derivative(Catalyst.hillr(X, v, K, n), K),
-                  n * v * (K^(n - 1)) * (X^n) / (K^n + X^n)^2)
-    @test isequal(derivative(Catalyst.hillr(X, v, K, n), n),
-                  v * (X^n) * (K^n) * (log(K) - log(X)) / (K^n + X^n)^2)
-
-    @test isequal(derivative(Catalyst.hillar(X, Y, v, K, n), X),
-                  n * v * (K^n + Y^n) * (X^(n - 1)) / (K^n + X^n + Y^n)^2)
-    @test isequal(derivative(Catalyst.hillar(X, Y, v, K, n), Y),
-                  -n * v * (Y^(n - 1)) * (X^n) / (K^n + X^n + Y^n)^2)
-    @test isequal(derivative(Catalyst.hillar(X, Y, v, K, n), v),
-                  X^n / (K^n + X^n + Y^n))
-    @test isequal(derivative(Catalyst.hillar(X, Y, v, K, n), K),
-                  -n * v * (K^(n - 1)) * (X^n) / (K^n + X^n + Y^n)^2)
-    @test isequal(derivative(Catalyst.hillar(X, Y, v, K, n), n),
-                  v * (X^n) * ((K^n + Y^n) * log(X) - (K^n) * log(K) - (Y^n) * log(Y)) /
-                  (K^n + X^n + Y^n)^2)
+    # Compare each registered partial with the derivative of the algebraic formula.
+    # Evaluate the latter in high precision so its intermediate powers stay in range.
+    for (rate, args) in ((hill, [X, v, K, n]), (hillr, [X, v, K, n]),
+            (hillar, [X, Y, v, K, n]))
+        expr = rate(args...)
+        expanded = Catalyst.expand_registered_functions(expr)
+        partials(f) = first(build_function([derivative(f, a) for a in args], args;
+            expression = Val{false}))
+        actual = partials(expr)
+        reference = partials(expanded)
+        for s in (1.0, 1e40, 1e-40)
+            values = rate === hillar ? [s, 3s, 2.0, 2s, 10.0] : [s, 2.0, 2s, 10.0]
+            for (got, expected) in zip(actual(values), reference(big.(values)))
+                @test got ≈ Float64(expected)
+            end
+        end
+        at_zero = rate === hillar ? [0.0, 3.0, 2.0, 2.0, 1.0] : [0.0, 2.0, 2.0, 1.0]
+        @test first(actual(at_zero)) ≈ first(reference(at_zero))
+        @test last(actual(at_zero)) == 0
+        # The rate can round to zero while its slope is still representable.
+        for x in (1e-200, 1e-308)
+            tiny = rate === hillar ? [x, 0.0, 1.0, 1.0, 2.0] : [x, 1.0, 1.0, 2.0]
+            @test first(actual(tiny)) ≈ (rate === hillr ? -2x : 2x)
+        end
+        if rate === hillar
+            @test last(actual([2.0, 0.0, 1.0, 1.0, 2.0])) ≈ 4log(2) / 25
+            @test actual([1.0, 1e-200, 1.0, 0.0, 2.0])[2] ≈ -2e-200
+        end
+    end
 end
 
 ### Tests Function Expansion ###
+
+# Numerical problem defaults retain only the Hill calls in a mixed rate.
+let
+    @species X(t)
+    @parameters v K n
+    rx = @reaction mm(X, v, K) + hill(X, v, K, n), 0 --> X
+    for ratelaw in (oderatelaw, jumpratelaw)
+        @test isequal(ratelaw(rx; expand_catalyst_funs = nothing),
+            v * X / (X + K) + hill(X, v, K, n))
+        @test isequal(ratelaw(rx; expand_catalyst_funs = false), rx.rate)
+        @test isequal(ratelaw(rx; expand_catalyst_funs = true),
+            Catalyst.expand_registered_functions(rx.rate))
+    end
+end
 
 # Tests `ReactionSystem`s.
 let
