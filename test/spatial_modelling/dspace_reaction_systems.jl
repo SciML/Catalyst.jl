@@ -118,15 +118,19 @@ let
 end
 
 # Test case 6.
-let
+@testset "Discrete-space system names" begin
     rs = @reaction_network customname begin
         (p, 1), 0 <--> X
     end
     tr = @transport_reaction d X
+    generic_nameof = which(nameof, (ModelingToolkitBase.AbstractSystem,))
     for grid in grids
         dsrs = DiscreteSpaceReactionSystem(rs, [tr], grid)
+        renamed_dsrs = DiscreteSpaceReactionSystem(rs, [tr], grid; name = :spatialname)
 
         @test nameof(dsrs) == :customname
+        @test nameof(renamed_dsrs) == :spatialname
+        @test which(nameof, (typeof(dsrs),)) === generic_nameof
     end
 end
 
