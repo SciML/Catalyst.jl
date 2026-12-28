@@ -34,7 +34,8 @@ include("../test_networks.jl")
     @test prob_oop.u0 == [2.0]
 
     prob_wrapped = ODEProblem{true, SciMLBase.FunctionWrapperSpecialize}(rn, u0, tspan, p)
-    @test prob_wrapped.f isa SciMLBase.ODEFunction{true, SciMLBase.FunctionWrapperSpecialize}
+    @test prob_wrapped.f isa
+          SciMLBase.ODEFunction{true, SciMLBase.FunctionWrapperSpecialize}
 end
 
 # Exponential decay, should be identical to the (known) analytical solution.

@@ -1321,20 +1321,22 @@ function SciMLBase.ODEProblem(rs::ReactionSystem, u0, tspan, args...; kwargs...)
     return reaction_system_ode_problem(ODEProblem, rs, u0, tspan, args...; kwargs...)
 end
 
-function SciMLBase.ODEProblem{iip}(rs::ReactionSystem, u0, tspan, args...; kwargs...) where {iip}
+function SciMLBase.ODEProblem{iip}(
+        rs::ReactionSystem, u0, tspan, args...; kwargs...) where {iip}
     return reaction_system_ode_problem(ODEProblem{iip}, rs, u0, tspan, args...; kwargs...)
 end
 
 function SciMLBase.ODEProblem{iip, specialize}(
         rs::ReactionSystem, u0, tspan, args...; kwargs...
-    ) where {iip, specialize}
-    return reaction_system_ode_problem(ODEProblem{iip, specialize}, rs, u0, tspan, args...; kwargs...)
+) where {iip, specialize}
+    return reaction_system_ode_problem(
+        ODEProblem{iip, specialize}, rs, u0, tspan, args...; kwargs...)
 end
 
 # SciMLBase also has a generic-function constructor for this specialization.
 function SciMLBase.ODEProblem{iip, SciMLBase.FunctionWrapperSpecialize}(
         rs::ReactionSystem, u0, tspan, args...; kwargs...
-    ) where {iip}
+) where {iip}
     return reaction_system_ode_problem(
         ODEProblem{iip, SciMLBase.FunctionWrapperSpecialize}, rs, u0, tspan, args...; kwargs...
     )
