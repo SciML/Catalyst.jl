@@ -404,6 +404,27 @@ let
     @test Catalyst.satisfiesdeficiencyzero(rn2) == false
     @test Catalyst.satisfiesdeficiencyzero(rn3) == false
     @test Catalyst.satisfiesdeficiencyzero(rn4) == false
+
+    with_zero_complex = @reaction_network begin
+        @species Unused(t) X(t) [isbcspecies = true]
+        (k1 * k2, k3), 0 <--> A
+        (k4, k5), B + X <--> C + X
+    end
+    self_loop = @reaction_network begin
+        k, A --> A
+    end
+    non_mass_action = @reaction_network begin
+        k * A, A --> B
+    end
+
+    @test Catalyst.satisfiesdeficiencyzero(with_zero_complex)
+    @test_throws "reducing over an empty collection" Catalyst.satisfiesdeficiencyzero(self_loop)
+    @test_throws "There must be at least one reaction" Catalyst.satisfiesdeficiencyzero(@reaction_network)
+    @test_throws "only valid for reaction networks that are mass action" Catalyst.satisfiesdeficiencyzero(non_mass_action)
+
+    Catalyst.satisfiesdeficiencyzero(rn)
+    isweaklyreversible(rn, subnetworks(rn))
+    @test (@allocated Catalyst.satisfiesdeficiencyzero(rn)) < (@allocated isweaklyreversible(rn, subnetworks(rn)))
 end
 
 ### Detailed balance tests
