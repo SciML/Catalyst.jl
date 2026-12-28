@@ -20,6 +20,7 @@ Arguments:
 to which the non-spatial model is expanded.
 
 Keyword Arguments:
+- `name = nameof(rs)`: The name of the discrete-space reaction system, returned by `nameof`.
 - `diagonal_connections = false`: Only relevant for Cartesian and masked spaces. If `true`,
 diagonally adjacent compartments are considered adjacent, and spatial reactions in between these
 are possible.
@@ -164,7 +165,8 @@ struct DiscreteSpaceReactionSystem{Q, R, S, T} <: MT.AbstractSystem
 
         return new{Q, R, S, T}(
             rs, spatial_reactions, dspace, num_verts, num_edges, num_species,
-            spat_species, ps, vertex_parameters, edge_parameters, edge_iterator)
+            spat_species, ps, vertex_parameters, edge_parameters, edge_iterator, name
+        )
     end
 end
 
@@ -486,7 +488,6 @@ reactions(dsrs::DiscreteSpaceReactionSystem) = reactions(reactionsystem(dsrs))
 
 # Generic ones (simply forwards call to the non-spatial system)
 # The `parameters` MTK getter have a specialised accessor for DiscreteSpaceReactionSystems.
-MT.nameof(lrs::DiscreteSpaceReactionSystem) = MT.nameof(reactionsystem(lrs))
 MT.get_iv(dsrs::DiscreteSpaceReactionSystem) = MT.get_iv(reactionsystem(dsrs))
 MT.equations(dsrs::DiscreteSpaceReactionSystem) = MT.equations(reactionsystem(dsrs))
 MT.unknowns(dsrs::DiscreteSpaceReactionSystem) = MT.unknowns(reactionsystem(dsrs))

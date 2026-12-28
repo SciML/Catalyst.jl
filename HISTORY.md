@@ -2,6 +2,9 @@
 
 ## Unreleased (on master)
 
+- **BUGFIX, TECHNICALLY BREAKING, PERFORMANCE:** `DiscreteSpaceReactionSystem` now honors its
+  `name` keyword. `nameof` uses ModelingToolkitBase's generic system method to avoid method
+  invalidation. Omit `name` to inherit the base `ReactionSystem` name.
 - **COMPAT:** The HomotopyContinuation extension supports DynamicPolynomials 0.7.
 
 ## 17.2
