@@ -1285,6 +1285,10 @@ compiled, and then passed to SciMLBase's `ODEProblem` constructor. Initial
 conditions `u0` and parameters `p` may be supplied as Catalyst/SciML symbolic
 maps, such as `[:S => 1.0]` and `[:k => 0.1]`.
 
+Use `ODEProblem{iip}` to select in-place (`true`) or out-of-place (`false`)
+evaluation. Use `ODEProblem{iip, specialize}` to also select a SciMLBase
+specialization type, such as `SciMLBase.NoSpecialize`.
+
 # Arguments
 - `rs`: Reaction system to simulate as ordinary differential equations.
 - `u0`: Initial condition map or vector accepted by ModelingToolkit/SciMLBase.
@@ -1313,7 +1317,33 @@ end
 oprob = ODEProblem(rn, [:S => 1.0, :P => 0.0], (0.0, 10.0), [:k => 0.2])
 ```
 """
-function DiffEqBase.ODEProblem(
+function SciMLBase.ODEProblem(rs::ReactionSystem, u0, tspan, args...; kwargs...)
+    return reaction_system_ode_problem(ODEProblem, rs, u0, tspan, args...; kwargs...)
+end
+
+function SciMLBase.ODEProblem{iip}(
+        rs::ReactionSystem, u0, tspan, args...; kwargs...) where {iip}
+    return reaction_system_ode_problem(ODEProblem{iip}, rs, u0, tspan, args...; kwargs...)
+end
+
+function SciMLBase.ODEProblem{iip, specialize}(
+        rs::ReactionSystem, u0, tspan, args...; kwargs...
+) where {iip, specialize}
+    return reaction_system_ode_problem(
+        ODEProblem{iip, specialize}, rs, u0, tspan, args...; kwargs...)
+end
+
+# SciMLBase also has a generic-function constructor for this specialization.
+function SciMLBase.ODEProblem{iip, SciMLBase.FunctionWrapperSpecialize}(
+        rs::ReactionSystem, u0, tspan, args...; kwargs...
+) where {iip}
+    return reaction_system_ode_problem(
+        ODEProblem{iip, SciMLBase.FunctionWrapperSpecialize}, rs, u0, tspan, args...; kwargs...
+    )
+end
+
+function reaction_system_ode_problem(
+        constructor,
         rs::ReactionSystem, u0, tspan,
         p = DiffEqBase.NullParameters(), args...;
         check_length = false, name = nameof(rs),
@@ -1337,7 +1367,7 @@ function DiffEqBase.ODEProblem(
     end
 
     prob_cond = (p isa DiffEqBase.NullParameters) ? u0 : merge(Dict{Any, Any}(u0), Dict{Any, Any}(p))
-    return ODEProblem(osys, prob_cond, tspan, args...; check_length, kwargs...)
+    return constructor(osys, prob_cond, tspan, args...; check_length, kwargs...)
 end
 
 """

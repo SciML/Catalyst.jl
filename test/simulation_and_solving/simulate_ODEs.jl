@@ -14,6 +14,30 @@ include("../test_networks.jl")
 
 ### Basic Solution Correctness ###
 
+@testset "ODEProblem with explicit specialization" begin
+    rn = @reaction_network begin
+        k, X --> 0
+    end
+    u0 = [:X => 2.0]
+    p = [:k => 0.5]
+    tspan = (0.0, 1.0)
+    prob = ODEProblem{true, SciMLBase.NoSpecialize}(rn, u0, tspan, p)
+    @test prob.u0 == [2.0]
+    @test prob.f isa SciMLBase.ODEFunction{true, SciMLBase.NoSpecialize}
+
+    sol = solve(prob, Tsit5(); abstol = 1.0e-10, reltol = 1.0e-10)
+    @test SciMLBase.successful_retcode(sol)
+    @test sol[:X][end] ≈ 2.0 * exp(-0.5)
+
+    prob_oop = ODEProblem{false}(rn, [u0; p], tspan)
+    @test !SciMLBase.isinplace(prob_oop)
+    @test prob_oop.u0 == [2.0]
+
+    prob_wrapped = ODEProblem{true, SciMLBase.FunctionWrapperSpecialize}(rn, u0, tspan, p)
+    @test prob_wrapped.f isa
+          SciMLBase.ODEFunction{true, SciMLBase.FunctionWrapperSpecialize}
+end
+
 # Exponential decay, should be identical to the (known) analytical solution.
 let
     exponential_decay = @reaction_network begin 
