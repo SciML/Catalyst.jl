@@ -1376,10 +1376,11 @@ end
 Check if a reaction network obeys the conditions of the deficiency zero theorem, which ensures that there is only one equilibrium for every positive stoichiometric compatibility class, this equilibrium is asymptotically stable, and this equilibrium is complex balanced.
 """
 function satisfiesdeficiencyzero(rn::ReactionSystem)
-    all(r -> ismassaction(r, rn), reactions(rn)) ||
+    unknownset = Set(get_unknowns(rn))
+    all(r -> ismassaction(r, rn; unknownset), reactions(rn)) ||
         error("The deficiency zero theorem is only valid for reaction networks that are mass action.")
-    δ = deficiency(rn)
-    return δ == 0 && isweaklyreversible(rn, subnetworks(rn))
+    return deficiency(rn) == 0 &&
+           length(linkageclasses(rn)) == length(stronglinkageclasses(rn))
 end
 
 """
