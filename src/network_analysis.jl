@@ -120,7 +120,7 @@ function reactioncomplexes(rn::ReactionSystem; sparse = false)
     isempty(get_systems(rn)) ||
         error("reactioncomplexes does not currently support subsystems.")
     nps = get_networkproperties(rn)
-    if isempty(nps.complexes) || (sparse != issparse(nps.complexes))
+    if isempty(nps.complexes) || (sparse != issparse(nps.incidencemat))
         complextorxsmap = reactioncomplexmap(rn)
         nps.complexes,
             nps.incidencemat = if sparse
@@ -639,7 +639,8 @@ end
 # Helper function for terminallinkageclasses. Given a linkage class and a reaction network, say whether the linkage class is terminal,
 # i.e. all outgoing reactions from complexes in the linkage class produce a complex also in the linkage class
 function isterminal(lc::Vector, rn::ReactionSystem)
-    imat = incidencemat(rn)
+    nps = get_networkproperties(rn)
+    imat = isempty(nps.incidencemat) ? incidencemat(rn) : nps.incidencemat
 
     for r in 1:size(imat, 2)
         # Find the index of the reactant complex for a given reaction
@@ -1204,7 +1205,9 @@ function adjacencymat(rn::ReactionSystem, pmap::Dict = Dict(); sparse = false)
     mtype = eltype(rates) <: SymbolicT ? Num : eltype(rates)
 
     if sparse
-        return adjacencymat(SparseMatrixCSC{mtype, Int}, incidencemat(rn), rates)
+        nps = get_networkproperties(rn)
+        D = isempty(nps.incidencemat) ? incidencemat(rn; sparse = true) : nps.incidencemat
+        return adjacencymat(SparseMatrixCSC{mtype, Int}, D, rates)
     else
         return adjacencymat(Matrix{mtype}, incidencemat(rn), rates)
     end

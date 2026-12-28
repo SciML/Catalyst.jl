@@ -361,9 +361,7 @@ function complexlabels(rn::ReactionSystem)
     labels = String[]
 
     specstrs = map(species_label, species(rn))
-    complexes, B = reactioncomplexes(rn)
-
-    for complex in complexes
+    for complex in keys(reactioncomplexmap(rn))
         if isempty(complex)
             push!(labels, "∅")
         elseif length(complex) == 1

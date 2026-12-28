@@ -511,6 +511,67 @@ let
     end
 end
 
+### Incidence Matrix and Graph Tests ###
+
+@testset "Incidence matrix cache" begin
+    rn = @reaction_network begin
+        k1, 0 --> A
+        k2, A --> B
+        k3, A --> B
+        k4, B --> 0
+    end
+    dense = incidencemat(rn)
+    @test dense isa Matrix
+    @test incidencemat(rn) === dense
+
+    sparse_incidence = incidencemat(rn; sparse = true)
+    @test issparse(sparse_incidence)
+    @test sparse_incidence == dense
+    @test incidencemat(rn; sparse = true) === sparse_incidence
+    graph = incidencematgraph(rn)
+    @test graph == incidencematgraph(dense) == incidencematgraph(sparse_incidence)
+
+    dense_again = incidencemat(rn)
+    @test dense_again isa Matrix
+    @test dense_again == dense
+    @test incidencemat(rn) === dense_again
+    @test incidencematgraph(rn) === graph
+
+    sparse_again = incidencemat(rn; sparse = true)
+    @test issparse(sparse_again)
+    @test sparse_again == dense
+    @test incidencemat(rn; sparse = true) === sparse_again
+end
+
+@testset "Incidence graph edge cases" begin
+    self_loop = @reaction_network begin
+        k, A --> A
+    end
+    dense = incidencemat(self_loop)
+    graph = incidencematgraph(self_loop)
+    @test graph == incidencematgraph(dense)
+    @test Catalyst.Graphs.nv(graph) == 1
+    @test Catalyst.Graphs.ne(graph) == 0
+
+    Catalyst.reset_networkproperties!(self_loop)
+    incidencemat(self_loop; sparse = true)
+    @test_throws BoundsError incidencematgraph(self_loop)
+
+    empty_network = @reaction_network
+    @test_throws "There must be at least one reaction" incidencematgraph(empty_network)
+end
+
+@testset "Terminal classes preserve sparse incidence" begin
+    rn = @reaction_network begin
+        k, A --> B
+    end
+    sparse_incidence = incidencemat(rn; sparse = true)
+    @test !Catalyst.isterminal([1], rn)
+    @test Catalyst.get_networkproperties(rn).incidencemat === sparse_incidence
+    @test terminallinkageclasses(rn) == [[2]]
+    @test Catalyst.get_networkproperties(rn).incidencemat === sparse_incidence
+end
+
 ### Error Handling Tests ###
 
 # Tests that non-integer stoichiometry throws a helpful error in network analysis functions.

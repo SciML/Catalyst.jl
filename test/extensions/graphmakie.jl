@@ -186,6 +186,17 @@ let
 end
 
 CGME = Base.get_extension(parentmodule(ReactionSystem), :CatalystGraphMakieExtension)
+
+@testset "Complex labels preserve sparse incidence" begin
+    rn = @reaction_network begin
+        k1, 0 --> 2B
+        k2, 2B --> B + A
+    end
+    sparse_incidence = incidencemat(rn; sparse = true)
+    @test CGME.complexlabels(rn) == ["∅", "2B", "B + A"]
+    @test Catalyst.get_networkproperties(rn).incidencemat === sparse_incidence
+end
+
 # Test that rate edges are inferred correctly. We should see two for the following reaction network.
 let
     # Two rate edges, one to species and one to product
