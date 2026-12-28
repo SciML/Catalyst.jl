@@ -3,6 +3,7 @@
 # Fetch packages.
 using Catalyst, DiffEqCallbacks, JumpProcesses, OrdinaryDiffEq, StochasticDiffEq, Test
 using ModelingToolkitBase: SymbolicContinuousCallback, SymbolicDiscreteCallback
+using SciMLBase: LeftRootFind, RightRootFind
 
 # Sets stable rng number.
 using StableRNGs
@@ -875,4 +876,39 @@ let
     rs = complete(ReactionSystem(rxs, t; tstops = Any[0.5, [t1, 2.0]], name = :rs))
     rs_back = Catalyst.system_to_reactionsystem(ode_model(rs); name = :roundtrip)
     @test isequal(ModelingToolkitBase.get_tstops(rs_back), Any[0.5, [t1, 2.0]])
+end
+
+@testset "ReactionSystem event equivalence" begin
+    @species X(t)
+    @parameters k
+    rxs = [Reaction(k, [X], nothing)]
+
+    function with_continuous_event(rootfind; name = :rs, initialize_save_discretes = true)
+        event = SymbolicContinuousCallback(
+            X ~ 1, [k ~ 2]; discrete_parameters = [k], rootfind, initialize_save_discretes
+        )
+        return ReactionSystem(rxs, t; name, continuous_events = [event])
+    end
+
+    function with_discrete_event(initialize_save_discretes)
+        event = SymbolicDiscreteCallback(
+            1.0, [k ~ 2]; discrete_parameters = [k], initialize_save_discretes
+        )
+        return ReactionSystem(rxs, t; name = :rs, discrete_events = [event])
+    end
+
+    left = with_continuous_event(LeftRootFind)
+    renamed = with_continuous_event(LeftRootFind; name = :renamed)
+    @test Catalyst.isequivalent(left, renamed)
+    @test !Catalyst.isequivalent(left, renamed; ignorenames = false)
+    @test !Catalyst.isequivalent(left, with_continuous_event(RightRootFind))
+    @test !Catalyst.isequivalent(
+        left, with_continuous_event(LeftRootFind; initialize_save_discretes = false)
+    )
+    @test !Catalyst.isequivalent(with_discrete_event(true), with_discrete_event(false))
+
+    outer = ReactionSystem(Reaction[], t; systems = [left], name = :outer)
+    outer_renamed_child = ReactionSystem(Reaction[], t; systems = [renamed], name = :outer)
+    @test Catalyst.isequivalent(outer, outer_renamed_child)
+    @test !Catalyst.isequivalent(outer, outer_renamed_child; ignorenames = false)
 end

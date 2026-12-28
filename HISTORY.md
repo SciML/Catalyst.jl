@@ -2,6 +2,10 @@
 
 ## Unreleased (on master)
 
+- **BUGFIX, TECHNICALLY BREAKING:** The safety check in `save_reactionsystem` now rejects
+  round trips that lose a continuous event's `rootfind` setting or an event's
+  `initialize_save_discretes` setting. Keep the original Julia model definition for systems
+  that use these non-default settings.
 - **COMPAT:** The HomotopyContinuation extension supports DynamicPolynomials 0.7.
 
 ## 17.2
