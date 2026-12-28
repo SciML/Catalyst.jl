@@ -120,7 +120,7 @@ function reactioncomplexes(rn::ReactionSystem; sparse = false)
     isempty(get_systems(rn)) ||
         error("reactioncomplexes does not currently support subsystems.")
     nps = get_networkproperties(rn)
-    if isempty(nps.complexes) || (sparse != issparse(nps.complexes))
+    if isempty(nps.complexes) || (sparse != issparse(nps.incidencemat))
         complextorxsmap = reactioncomplexmap(rn)
         nps.complexes,
             nps.incidencemat = if sparse
