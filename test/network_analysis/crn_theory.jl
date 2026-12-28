@@ -83,7 +83,9 @@ let
     @test_throws Exception Catalyst.iscomplexbalanced(rn, rates_invalid)
 
     # Test sparse matrix
+    sparse_incidence = incidencemat(rn; sparse = true)
     @test Catalyst.adjacencymat(rn, rates_vec; sparse = true) == rate_mat
+    @test Catalyst.get_networkproperties(rn).incidencemat === sparse_incidence
 end
 
 ### CONCENTRATION ROBUSTNESS TESTS

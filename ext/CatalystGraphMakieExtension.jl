@@ -2,7 +2,7 @@ module CatalystGraphMakieExtension
 
 # Fetch packages.
 using Catalyst: Catalyst, DiscreteSpaceReactionSystem, ReactionSystem, incidencemat,
-    isconstant, numreactions, numspecies, reactioncomplexes, reactions, spat_getu, species,
+    isconstant, numreactions, numspecies, reactioncomplexmap, reactions, spat_getu, species,
     speciesmap
 using GraphMakie: graphplot
 using Graphs: Graphs, AbstractGraph, Edge, SimpleDiGraph, SimpleGraph, add_edge!,

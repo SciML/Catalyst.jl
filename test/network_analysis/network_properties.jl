@@ -561,6 +561,17 @@ end
     @test_throws "There must be at least one reaction" incidencematgraph(empty_network)
 end
 
+@testset "Terminal classes preserve sparse incidence" begin
+    rn = @reaction_network begin
+        k, A --> B
+    end
+    sparse_incidence = incidencemat(rn; sparse = true)
+    @test !Catalyst.isterminal([1], rn)
+    @test Catalyst.get_networkproperties(rn).incidencemat === sparse_incidence
+    @test terminallinkageclasses(rn) == [[2]]
+    @test Catalyst.get_networkproperties(rn).incidencemat === sparse_incidence
+end
+
 ### Error Handling Tests ###
 
 # Tests that non-integer stoichiometry throws a helpful error in network analysis functions.

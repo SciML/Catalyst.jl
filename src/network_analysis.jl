@@ -639,7 +639,8 @@ end
 # Helper function for terminallinkageclasses. Given a linkage class and a reaction network, say whether the linkage class is terminal,
 # i.e. all outgoing reactions from complexes in the linkage class produce a complex also in the linkage class
 function isterminal(lc::Vector, rn::ReactionSystem)
-    imat = incidencemat(rn)
+    nps = get_networkproperties(rn)
+    imat = isempty(nps.incidencemat) ? incidencemat(rn) : nps.incidencemat
 
     for r in 1:size(imat, 2)
         # Find the index of the reactant complex for a given reaction
@@ -1204,7 +1205,8 @@ function adjacencymat(rn::ReactionSystem, pmap::Dict = Dict(); sparse = false)
     mtype = eltype(rates) <: SymbolicT ? Num : eltype(rates)
 
     if sparse
-        return adjacencymat(SparseMatrixCSC{mtype, Int}, incidencemat(rn), rates)
+        return adjacencymat(
+            SparseMatrixCSC{mtype, Int}, incidencemat(rn; sparse = true), rates)
     else
         return adjacencymat(Matrix{mtype}, incidencemat(rn), rates)
     end
