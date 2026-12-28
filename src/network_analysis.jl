@@ -1129,9 +1129,26 @@ end
 Constructively compute whether a network will have complex-balanced equilibrium
 solutions, following the method in van der Schaft et al., [2015](https://link.springer.com/article/10.1007/s10910-015-0498-2#Sec3).
 
-Requires the specification of values for the parameters/rate constants. Accepts a dictionary, vector, or tuple of parameter-to-value mappings, e.g. [k1 => 1.0, k2 => 2.0,...].
+Accepts a dictionary, vector, or tuple of parameter-to-value pairs, e.g. `[:k1 => 1.0, :k2 => 2.0]`.
+Supply exactly one value for each parameter in `rs`. Keys may be symbolic parameters or
+their `Symbol` names.
 """
-function iscomplexbalanced(rs::ReactionSystem, parametermap::Dict; sparse = false)
+function iscomplexbalanced(
+        rs::ReactionSystem, parametermap::Union{
+            Dict, Vector{<:Pair}, Tuple{Vararg{Union{Pair, Tuple{Any, Any}}}}};
+        sparse = false
+)
+    params = Set(value.(parameters(rs)))
+    pmap = Dict{SymbolicT, Any}()
+    for (key, val) in parametermap
+        param = value(key isa Symbol ? _symbol_to_var(rs, key) : key)
+        param in params || throw(ArgumentError("Invalid parameter key: $key."))
+        haskey(pmap, param) && throw(ArgumentError("Duplicate parameter key: $key."))
+        pmap[param] = val
+    end
+    length(pmap) == length(params) ||
+        error("Incorrect number of parameter-value pairs were specified.")
+
     rxns = reactions(rs)
     if !all(r -> ismassaction(r, rs), rxns)
         error("The supplied ReactionSystem has reactions that are not ismassaction. Testing for being complex balanced is currently only supported for pure mass action networks.")
@@ -1142,7 +1159,7 @@ function iscomplexbalanced(rs::ReactionSystem, parametermap::Dict; sparse = fals
 
     # Compute ρ using the matrix-tree theorem
     g = incidencematgraph(rs)
-    R = adjacencymat(rs, parametermap; sparse)
+    R = adjacencymat(rs, pmap; sparse)
     ρ = matrixtree(g, R)
 
     # Determine if 1) ρ is positive and 2) D^T Ln ρ lies in the image of S^T
@@ -1158,18 +1175,8 @@ function iscomplexbalanced(rs::ReactionSystem, parametermap::Dict; sparse = fals
     end
 end
 
-function iscomplexbalanced(rs::ReactionSystem, parametermap::Vector{<:Pair})
-    pdict = Dict(parametermap)
-    return iscomplexbalanced(rs, pdict)
-end
-
-function iscomplexbalanced(rs::ReactionSystem, parametermap::Tuple)
-    pdict = Dict(parametermap)
-    return iscomplexbalanced(rs, pdict)
-end
-
 function iscomplexbalanced(rs::ReactionSystem, parametermap)
-    error("Parameter map must be a dictionary, tuple, or vector of symbol/value pairs.")
+    error("Parameter map must be a dictionary, tuple, or vector of parameter/value pairs.")
 end
 
 """
