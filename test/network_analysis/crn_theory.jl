@@ -1,5 +1,6 @@
 # Tests for properties from chemical reaction network theory: deficiency theorems, complex/detailed balance, etc.
 using Catalyst, StableRNGs, LinearAlgebra, Test
+using SparseArrays: issparse
 rng = StableRNG(514)
 
 # Tests that `iscomplexbalanced` works for different rate inputs.
@@ -81,6 +82,19 @@ let
     @test_throws ErrorException Catalyst.adjacencymat(rn, incorrect_param_dict)
 
     @test_throws Exception Catalyst.iscomplexbalanced(rn, rates_invalid)
+
+    Catalyst.reset_networkproperties!(rn)
+    @test Catalyst.adjacencymat(rn, rates_dict; sparse = true) == rate_mat
+    @test issparse(Catalyst.get_networkproperties(rn).incidencemat)
+
+    D = incidencemat(rn)
+    doubled_rates = Dict(p => 2v for (p, v) in rates_dict)
+    for (pmap, expected) in ((rates_dict, rate_mat), (doubled_rates, 2 * rate_mat))
+        adjacency = Catalyst.adjacencymat(rn, pmap; sparse = true)
+        @test issparse(adjacency)
+        @test adjacency == expected
+        @test incidencemat(rn) === D
+    end
 
     # Test sparse matrix
     sparse_incidence = incidencemat(rn; sparse = true)

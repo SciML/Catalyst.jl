@@ -1205,8 +1205,9 @@ function adjacencymat(rn::ReactionSystem, pmap::Dict = Dict(); sparse = false)
     mtype = eltype(rates) <: SymbolicT ? Num : eltype(rates)
 
     if sparse
-        return adjacencymat(
-            SparseMatrixCSC{mtype, Int}, incidencemat(rn; sparse = true), rates)
+        nps = get_networkproperties(rn)
+        D = isempty(nps.incidencemat) ? incidencemat(rn; sparse = true) : nps.incidencemat
+        return adjacencymat(SparseMatrixCSC{mtype, Int}, D, rates)
     else
         return adjacencymat(Matrix{mtype}, incidencemat(rn), rates)
     end
