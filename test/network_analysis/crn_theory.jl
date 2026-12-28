@@ -50,14 +50,16 @@ end
     @test iscomplexbalanced(rn, (:kf => 2.0, rn.kr => 3.0))
 
     @test_throws "Incorrect number of parameter-value pairs" iscomplexbalanced(rn, Dict())
-    @test_throws "Incorrect number of parameter-value pairs" iscomplexbalanced(rn, (:kf => 2.0,))
+    @test_throws "Incorrect number of parameter-value pairs" iscomplexbalanced(rn, (:kf =>
+        2.0,))
     @test_throws "Duplicate parameter key" iscomplexbalanced(
         rn, [:kf => 1.0, :kf => 2.0, :kr => 3.0]
     )
     @test_throws "Duplicate parameter key" iscomplexbalanced(
         rn, Dict{Any, Float64}(:kf => 1.0, rn.kf => 2.0, :kr => 3.0)
     )
-    @test_throws "variable typo does not exist" iscomplexbalanced(rn, (:kf => 2.0, :typo => 3.0))
+    @test_throws "variable typo does not exist" iscomplexbalanced(rn, (
+        :kf => 2.0, :typo => 3.0))
     @test_throws "Invalid parameter key" iscomplexbalanced(rn, (rn.kf => 2.0, rn.A => 3.0))
     @test_throws "Invalid parameter key" iscomplexbalanced(rn, (:kf => 2.0, 1 => 3.0))
     @test_throws "Parameter map must be" iscomplexbalanced(rn, (:kf => 2.0, 3.0))

@@ -1134,8 +1134,10 @@ Supply exactly one value for each parameter in `rs`. Keys may be symbolic parame
 their `Symbol` names.
 """
 function iscomplexbalanced(
-        rs::ReactionSystem, parametermap::Union{Dict, Vector{<:Pair}, Tuple{Vararg{Union{Pair, Tuple{Any, Any}}}}}; sparse = false
-    )
+        rs::ReactionSystem, parametermap::Union{
+            Dict, Vector{<:Pair}, Tuple{Vararg{Union{Pair, Tuple{Any, Any}}}}};
+        sparse = false
+)
     params = Set(value.(parameters(rs)))
     pmap = Dict{SymbolicT, Any}()
     for (key, val) in parametermap
