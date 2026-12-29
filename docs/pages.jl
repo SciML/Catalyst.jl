@@ -70,7 +70,8 @@ pages = Any[
     "inverse_problems/turing_ode_param_fitting.md",
     "inverse_problems/udes.md",
     "Examples" => Any[
-        "inverse_problems/examples/ode_fitting_oscillation.md"
+        "inverse_problems/examples/ode_fitting_oscillation.md",
+        "inverse_problems/examples/SPR_fitting.md"
     ]
 ],
 "Spatial modelling" => Any[
