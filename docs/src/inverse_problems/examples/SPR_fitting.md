@@ -53,7 +53,7 @@ end
 Catalyst.PNG(plot(plt; fmt = :png, dpi = 200)) # hide
 ```
 
-We fit all concentrations at once by minimising the sum of squared differences between the measurements and the predicted signal $sB(t)$. BFGS uses forward-mode automatic differentiation to compute the gradient. We optimise the logarithms of the parameters so that the rates and signal scale stay positive.
+We fit all concentrations at once by minimising the mean squared difference between the measurements and the predicted signal $sB(t)$. Averaging keeps the scale of the gradient independent of the number of measurements. BFGS uses forward-mode automatic differentiation to compute the gradient. We optimise the logarithms of the parameters so that the rates and signal scale stay positive.
 
 ```@example spr_ex
 function fit_parameters(initial_guess, end_time)
@@ -61,10 +61,11 @@ function fit_parameters(initial_guess, end_time)
     times = sample_times[1:last_sample]
     function loss(log_parameters, _)
         k_on, k_off, scale = exp.(log_parameters)
-        return sum(zip(concentrations, measurements)) do (α, measured)
+        squared_error = sum(zip(concentrations, measurements)) do (α, measured)
             signal = scale .* bound_receptors(k_on, k_off, α, times)
             return sum(abs2, signal .- view(measured, 1:last_sample))
         end
+        return squared_error / (length(concentrations) * length(times))
     end
 
     opt_function = OptimizationFunction(loss, AutoForwardDiff())
