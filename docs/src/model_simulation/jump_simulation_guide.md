@@ -118,7 +118,7 @@ bd_model = @reaction_network begin
     (p,d), 0 <--> X
 end
 u0 = [:X => 10]
-tspan = (0.0, 1000.0)
+tspan = (0.0, 100.0)
 ps = [:p => 1000.0, :d => 100.0]
 
 dprob = DiscreteProblem(bd_model, u0, tspan, ps)
@@ -139,13 +139,13 @@ Next, we provide the `save_positions = (false, false)` option to `JumpProblem`. 
 jprob = JumpProblem(bd_model, dprob, Direct(); save_positions = (false, false))
 nothing # hide
 ```
-However, if we were to simulate our model now, the solution would only actually be saved at its initial and final times. To remedy this, we provide the `saveat = 1.0` argument to the `solve` command, ensuring that the solution to be saved at every `1.0`th time unit (that is, at `t` = `0.0`, `1.0`, `2.0`, ... `999.0`, `1000.0`).
+However, if we were to simulate our model now, the solution would only actually be saved at its initial and final times. To remedy this, we provide the `saveat = 1.0` argument to the `solve` command, ensuring that the solution to be saved at every `1.0`th time unit (that is, at `t` = `0.0`, `1.0`, `2.0`, ... `99.0`, `100.0`).
 ```@example jump_simulation_guide_1
 sol = solve(jprob, SSAStepper(); saveat = 1.0)
 sol = solve(jprob, SSAStepper(); saveat = 1.0, seed = 1234) # hide
 nothing # hide
 ```
-we can now plot the new solution:
+We can now plot the new solution:
 ```@example jump_simulation_guide_1
 @btime plot(sol)
 ```
@@ -242,7 +242,7 @@ Let us simulate this model and consider the copy numbers of each individual comp
 ```@example jump_simulation_guide_3
 using JumpProcesses, Plots # hide
 u0 = [:Pᵢ => 1, :Pₐ => 0, :M => 10000]
-tspan = (0.0, 5000.0)
+tspan = (0.0, 500.0)
 p = [:kA => 0.05, :kI => .01, :p => 500.0, :d => 0.0005]
 
 dprob = DiscreteProblem(promoter, u0, tspan, p)
