@@ -1,4 +1,21 @@
 # [Hodgkin-Huxley Equation](@id hodgkin_huxley_equation)
+```@raw html
+<details><summary><strong>Environment setup and package installation</strong></summary>
+```
+The following code sets up an environment for running the code on this page.
+```julia
+using Pkg
+Pkg.activate(; temp = true) # Creates a temporary environment, which is deleted when the Julia session ends.
+Pkg.add("Catalyst")
+Pkg.add("ModelingToolkitBase")
+Pkg.add("NonlinearSolveFirstOrder")
+Pkg.add("OrdinaryDiffEq")
+Pkg.add("Plots")
+```
+```@raw html
+</details>
+```
+  \
 
 This tutorial shows how to construct a
 [Catalyst](http://docs.sciml.ai/Catalyst/stable/) [`ReactionSystem`](@ref) that
@@ -18,7 +35,7 @@ complete model.
 
 We begin by importing some necessary packages:
 ```@example hh1
-using ModelingToolkit, Catalyst, NonlinearSolve, Plots, OrdinaryDiffEq
+using ModelingToolkitBase, Catalyst, NonlinearSolveFirstOrder, Plots, OrdinaryDiffEq
 ```
 
 ## Building the model via the Catalyst DSL
@@ -138,16 +155,18 @@ We observe three action potentials due to the steady applied current.
 As an illustration of how one can construct models from individual components,
 we now separately construct and compose the model components.
 
-We start by defining systems to model each ionic current:
+We start by defining systems to model each ionic current. Note we now use
+`@network_component` instead of `@reaction_network` as we want the models to be
+composable and not marked as finalized.
 ```@example hh1
-IKmodel = @reaction_network IKmodel begin
+IKmodel = @network_component IKmodel begin
     @parameters ḡK = 36.0 EK = -82.0 
     @variables V(t) Iₖ(t)
     (αₙ(V), βₙ(V)), n′ <--> n
     @equations Iₖ ~ ḡK*n^4*(V-EK)
 end
 
-INamodel = @reaction_network INamodel begin
+INamodel = @network_component INamodel begin
     @parameters ḡNa = 120.0 ENa = 45.0 
     @variables V(t) Iₙₐ(t)
     (αₘ(V), βₘ(V)), m′ <--> m
@@ -155,7 +174,7 @@ INamodel = @reaction_network INamodel begin
     @equations Iₙₐ ~ ḡNa*m^3*h*(V-ENa) 
 end
 
-ILmodel = @reaction_network ILmodel begin
+ILmodel = @network_component ILmodel begin
     @parameters ḡL = .3 EL = -59.0 
     @variables V(t) Iₗ(t)
     @equations Iₗ ~ ḡL*(V-EL)
@@ -165,7 +184,7 @@ nothing # hide
 
 We next define the voltage dynamics with unspecified values for the currents
 ```@example hh1
-hhmodel2 = @reaction_network hhmodel2 begin
+hhmodel2 = @network_component hhmodel2 begin
     @parameters C = 1.0 I₀ = 0.0
     @variables V(t) Iₖ(t) Iₙₐ(t) Iₗ(t)
     @equations D(V) ~ -1/C * (Iₖ + Iₙₐ + Iₗ) + Iapp(t,I₀)
@@ -181,13 +200,13 @@ hhmodel2 = complete(hhmodel2)
 ```
 Let's again solve the system starting from the previously calculated resting
 state, using the same applied current as above (to verify we get the same
-figure). Note, we now run `structural_simplify` from ModelingToolkit to
+figure). Note, we now run `mtkcompile` from ModelingToolkit to
 eliminate the algebraic equations for the ionic currents when constructing the
 `ODEProblem`:
 
 ```@example hh1
 @unpack I₀,V = hhmodel2
-oprob = ODEProblem(hhmodel2, u_ss, tspan, [I₀ => 10.0]; structural_simplify = true)
+oprob = ODEProblem(hhmodel2, u_ss, tspan, [I₀ => 10.0]; mtkcompile = true)
 sol = solve(oprob)
 plot(sol, idxs = V, legend = :outerright)
 ```

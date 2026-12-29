@@ -1,4 +1,56 @@
 # [Global Sensitivity Analysis](@id global_sensitivity_analysis)
+```@raw html
+<details><summary><strong>Environment setup and package installation</strong></summary>
+```
+The following code sets up an environment for running the code on this page.
+```julia
+using Pkg
+Pkg.activate(; temp = true) # Creates a temporary environment, which is deleted when the Julia session ends.
+Pkg.add("Catalyst")
+Pkg.add("GlobalSensitivity")
+Pkg.add("Plots")
+Pkg.add("OrdinaryDiffEq")
+```
+```@raw html
+</details>
+```
+```@raw html
+<details><summary><strong>Quick-start example</strong></summary>
+```
+The following code provides a brief example of how to perform global sensitivity analysis using the [GlobalSensitivity.jl](https://github.com/SciML/GlobalSensitivity.jl) package.
+```julia
+using Catalyst, GlobalSensitivity, OrdinaryDiffEq, SymbolicIndexingInterface
+
+# Designates a model, parameter set, and set of initial conditions.
+# For this infectious disease model we will determine the peak number of cases's sensitivity to the parameters.
+sir = @reaction_network begin
+    β, S + I --> 2I
+    γ, I --> R
+end
+u0 = [:S => 999.0, :I => 1.0, :R => 0.0]
+
+# Declare required structures (a base ODEProblem and a "p_setter" which updates the parameter sets in a performant manner).
+oprob_base = ODEProblem(sir, u0, (0.0, 10000.0), [:β => 1.0, :γ => 1.0]) # Parameter valued do not matter here.
+p_setter = setp_oop(oprob_base, [:β, :γ])
+
+# Creates a function that simulates the model an returns the peak number of cases.
+function peak_cases(p)
+    # Updates the ODEProblem with the proposed parameter set.
+    p = p_setter(oprob_base, p)
+    oprob = remake(oprob_base; p)
+    sol = solve(oprob; maxiters = 100000, verbose = SciMLLogging.None())
+    return maximum(sol[:I])
+end
+
+# Performs a Morris sensitivity analysis on the designated domain.
+global_sens = gsa(peak_cases, Morris(), [(0.001, 10.0), (0.001, 10.0)])
+```
+```@raw html
+</details>
+```
+  \
+  \
+  
 *Global sensitivity analysis* (GSA) is used to study the sensitivity of a function's outputs with respect to its input[^1]. Within the context of chemical reaction network modelling it is primarily used for two purposes:
 - When fitting a model's parameters to data, it can be applied to the cost function of the optimisation problem. Here, GSA helps determine which parameters do, and do not, affect the model's fit to the data. This can be used to identify parameters that are less relevant to the observed data.
 - [When measuring some system behaviour or property](@ref behaviour_optimisation), it can help determine which parameters influence that property. E.g. for a model of a biofuel-producing circuit in a synthetic organism, GSA could determine which system parameters have the largest impact on the total rate of biofuel production.
@@ -31,7 +83,7 @@ oprob_base = ODEProblem(seir_model, u0, (0.0, 10000.0), p_dummy)
 function peak_cases(p)
     ps = [:β => p[1], :a => p[2], :γ => p[3]]
     oprob = remake(oprob_base; p = ps)
-    sol = solve(oprob; maxiters = 100000, verbose = false)
+    sol = solve(oprob; maxiters = 100000, verbose = SciMLLogging.None())
     SciMLBase.successful_retcode(sol) || return Inf
     return maximum(sol[:I])
 end
@@ -54,7 +106,7 @@ on the domain $10^β ∈ (-3.0,-1.0)$, $10^a ∈ (-2.0,0.0)$, $10^γ ∈ (-2.0,0
     We should make a couple of notes about the example above:
     - Here, we write our parameters on the forms $10^β$, $10^a$, and $10^γ$, which transforms them into log-space. As [previously described](@ref optimization_parameter_fitting_log_scale), this is advantageous in the context of inverse problems such as this one.
     - For GSA, where a function is evaluated a large number of times, it is ideal to write it as performant as possible. Hence, we initially create a base `ODEProblem`, and then apply the [`remake`](@ref simulation_structure_interfacing_problems_remake) function to it in each evaluation of `peak_cases` to generate a problem which is solved for that specific parameter set.
-    - Again, as [previously described in other inverse problem tutorials](@ref optimization_parameter_fitting_basics), when exploring a function over large parameter spaces, we will likely simulate our model for unsuitable parameter sets. To reduce time spent on these, and to avoid excessive warning messages, we provide the `maxiters = 100000` and `verbose = false` arguments to `solve`.
+    - Again, as [previously described in other inverse problem tutorials](@ref optimization_parameter_fitting_basics), when exploring a function over large parameter spaces, we will likely simulate our model for unsuitable parameter sets. To reduce time spent on these, and to avoid excessive warning messages, we provide the `maxiters = 100000` and `verbose = SciMLLogging.None()` arguments to `solve`.
     - As we have encountered in [a few other cases](@ref optimization_parameter_fitting_basics), the `gsa` function is not able to take parameter inputs of the map form usually used for Catalyst. Hence, as a first step in `peak_cases` we convert the parameter vector to this form. Next, we remember that the order of the parameters when we e.g. evaluate the GSA output, or set the parameter bounds, corresponds to the order used in `ps = [:β => p[1], :a => p[2], :γ => p[3]]`.
 
 
@@ -122,7 +174,7 @@ Previously, we have demonstrated GSA on functions with scalar outputs. However, 
 function peak_cases_2(p)
     ps = [:β => p[1], :a => p[2], :γ => p[3]]
     oprob = remake(oprob_base; p = ps)
-    sol = solve(oprob; maxiters = 100000, verbose = false)
+    sol = solve(oprob; maxiters = 100000, verbose = SciMLLogging.None())
     SciMLBase.successful_retcode(sol) || return Inf
     return [maximum(sol[:E]), maximum(sol[:I])]
 end

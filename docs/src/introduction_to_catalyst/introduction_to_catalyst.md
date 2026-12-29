@@ -60,7 +60,7 @@ showing that we've created a new network model named `Repressilator` with the
 listed chemical species and unknowns. [`@reaction_network`](@ref) returns a
 [`ReactionSystem`](@ref), which we saved in the `rn` variable. It can
 be converted to a variety of other mathematical models represented as
-`ModelingToolkit.AbstractSystem`s, or analyzed in various ways using the
+`ModelingToolkitBase.AbstractSystem`s, or analyzed in various ways using the
 [Catalyst.jl API](@ref api). For example, to see the chemical species, parameters,
 and reactions we can use
 ```@example tut1
@@ -81,17 +81,18 @@ latexify(rn)
 ```@example tut1
 rn #hide
 ```
-Assuming [Graphviz](https://graphviz.org/) is installed and command line
-accessible, within a Jupyter notebook we can also graph the reaction network by
-```julia
-g = Graph(rn)
+Catalyst also has functionality for visualizing networks using the [Makie](https://docs.makie.org/stable/)
+plotting ecosystem. The relevant packages to load are Catalyst, GraphMakie, NetworkLayout, and a Makie backend
+such as CairoMakie. Doing so and then using the `plot_network` function allows us to 
+visualize the network: 
+```@example tut1
+using Catalyst
+import CairoMakie, GraphMakie, NetworkLayout
+g = plot_network(rn)
 ```
-giving
-
-![Repressilator solution](../assets/repressilator.svg)
 
 The network graph shows a variety of information, representing each species as a
-blue node, and each reaction as an orange dot. Black arrows from species to
+blue node, and each reaction as an green node. Black arrows from species to
 reactions indicate reactants, and are labelled with their input stoichiometry.
 Similarly, black arrows from reactions to species indicate products, and are
 labelled with their output stoichiometry. In contrast, red arrows from a species
@@ -105,16 +106,18 @@ hillr(P₂,α,K,n), ∅ --> m₃
 have rates that depend on the proteins, and hence lead to red arrows from each
 `Pᵢ`.
 
-Note, from the REPL or scripts one can always use [`savegraph`](@ref) to save
-the graph (assuming `Graphviz` is installed).
+Note, from the REPL or scripts one can always use Makie's `save` function to save
+the graph.
+```julia
+save("repressilator_graph.png", g)
+```
 
-## Mass action ODE models
+## [Mass action ODE models](@id introduction_to_catalyst_massaction_ode)
 Let's now use our `ReactionSystem` to generate and solve a corresponding mass
-action ODE model. We first convert the system to a `ModelingToolkit.ODESystem`
-by
+action ODE model. We first convert it to a pure ODE model
 ```@example tut1
-rn = complete(rn)
-odesys = convert(ODESystem, rn)
+odesys = ode_model(rn)
+latexify(rn; form = :ode, math_delimiters = true) # hide
 ```
 (Here Latexify is used automatically to display `odesys` in Latex within Markdown
 documents or notebook environments like Pluto.jl.)
@@ -131,7 +134,7 @@ pmap  = (:α => .5, :K => 40, :n => 2, :δ => log(2)/120,
 u₀map = [:m₁ => 0., :m₂ => 0., :m₃ => 0., :P₁ => 20., :P₂ => 0., :P₃ => 0.]
 nothing   # hide
 ```
-Alternatively, we can use ModelingToolkit-based symbolic species variables to
+Alternatively, we can use ModelingToolkitBase-based symbolic species variables to
 specify these mappings like
 ```@example tut1
 psymmap  = (rn.α => .5, rn.K => 40, rn.n => 2, rn.δ => log(2)/120,
@@ -140,7 +143,8 @@ u₀symmap = [rn.m₁ => 0., rn.m₂ => 0., rn.m₃ => 0., rn.P₁ => 20.,
     rn.P₂ => 0., rn.P₃ => 0.]
 nothing   # hide
 ```
-Knowing these mappings we can set up the `ODEProblem` we want to solve:
+Knowing one of the preceding mappings we can set up the `ODEProblem` we want to
+solve:
 
 ```@example tut1
 # time interval to solve on
@@ -151,32 +155,22 @@ oprob = ODEProblem(rn, u₀map, tspan, pmap)
 nothing   # hide
 ```
 By passing `rn` directly to the `ODEProblem`, Catalyst has to
-(internally) call `convert(ODESystem, rn)` again to generate the
+(internally) call `ode_model(rn)` again to generate the
 symbolic ODEs. We could instead pass `odesys` directly like
 ```@example tut1
 odesys = complete(odesys)
-oprob2 = ODEProblem(odesys, u₀symmap, tspan, psymmap)
+oprob2 = ODEProblem(odesys, [u₀map; collect(pmap)], tspan)
 nothing   # hide
 ```
 `oprob` and `oprob2` are functionally equivalent, each representing the same
-underlying problem.
-
-!!! note
-    When passing `odesys` to `ODEProblem` we needed to use the symbolic
-    variable-based parameter mappings, `u₀symmap` and `psymmap`, while when
-    directly passing `rn` we could use either those or the
-    `Symbol`-based mappings, `u₀map` and `pmap`. `Symbol`-based mappings can
-    always be converted to `symbolic` mappings using [`symmap_to_varmap`](@ref).
-
-
-!!! note
-    Above we have used `rn = complete(rn)` and `odesys = complete(odesys)` to mark these systems as *complete*, indicating to Catalyst and ModelingToolkit that these models are finalized. This must be done before any system is given as input to a `convert` call or some problem type. `ReactionSystem` models created through the `@reaction_network` DSL (which is introduced elsewhere, and primarily used throughout these documentation) are always marked as complete when generated. Hence `complete` does not need to be called on them. Symbolically generated `ReactionSystem`s, `ReactionSystem`s generated via the `@network_component` macro, and any ModelingToolkit system generated by `convert` always needs to be manually marked as `complete` as we do for `odesys` above. An expanded description on *completeness* can be found [here](@ref completeness_note).
+underlying problem. Note that when constructing `ODEProblem`s from models created through 
+`ode_model`, parameter values are bundled into the initial condition input.
 
 At this point we are all set to solve the ODEs. We can now use any ODE solver
 from within the
 [OrdinaryDiffEq.jl](https://docs.sciml.ai/DiffEqDocs/stable/solvers/ode_solve/)
 package. We'll use the recommended default explicit solver, `Tsit5()`, and then
-plot the solutions:
+plot the solutions: 
 
 ```@example tut1
 sol = solve(oprob, Tsit5(), saveat=10.0)
@@ -185,6 +179,9 @@ plot(sol)
 We see the well-known oscillatory behavior of the repressilator! For more on the
 choices of ODE solvers, see the [OrdinaryDiffEq.jl
 documentation](https://docs.sciml.ai/DiffEqDocs/stable/solvers/ode_solve/).
+
+!!! note
+    In the above example we used `odesys = complete(odesys)` to mark the `System` as *complete*, indicating to Catalyst and ModelingToolkitBase that these models are finalized. This must be done before any system is given as input to a `ode_model` (or similar) call or some problem type. `ReactionSystem` models created through the `@reaction_network` DSL, like `rn` above, are always marked as complete when generated. Hence `complete` does not need to be called on them. Symbolically generated `ReactionSystem`s, `ReactionSystem`s generated via the `@network_component` macro, and any ModelingToolkitBase models generated by `ode_model` (or similar functions) always needs to be manually marked as `complete` as we do for `odesys` above. An expanded description on *completeness* can be found [here](@ref completeness_note).
 
 ---
 
@@ -202,12 +199,9 @@ using JumpProcesses
 # redefine the initial condition to be integer valued
 u₀map = [:m₁ => 0, :m₂ => 0, :m₃ => 0, :P₁ => 20, :P₂ => 0, :P₃ => 0]
 
-# next we process the inputs for the jump problem
-jinputs = JumpInputs(rn, u₀map, tspan, pmap)
-
 # now, we create a JumpProblem, and let a solver be chosen for us automatically
 # in this case Gillespie's Direct Method will be selected
-jprob = JumpProblem(jinputs)
+jprob = JumpProblem(rn, u₀map, tspan, pmap)
 
 # now, let's solve and plot the jump process:
 sol = solve(jprob)
@@ -222,7 +216,7 @@ list of SSAs (i.e., constant rate jump aggregators) in the
 [documentation](https://docs.sciml.ai/JumpProcesses/stable/jump_types/#Jump-Aggregators-for-Exact-Simulation).
 For example, to choose the `SortingDirect` method we would instead say
 ```@example tut1
-jprob = JumpProblem(jinputs, SortingDirect())
+jprob = JumpProblem(rn, u₀map, tspan, pmap; aggregator = SortingDirect())
 sol = solve(jprob)
 plot(sol)
 Catalyst.PNG(plot(sol; fmt = :png, dpi = 200)) # hide
@@ -252,13 +246,16 @@ tspan = (0.,4.)
 nothing   # hide
 ```
 
-The corresponding Chemical Langevin Equation SDE is then
+We can use Latexify to display the corresponding Chemical Langevin Equation SDE
 
-```math
-dX(t) = \left( c_1 X\left( t \right) - c_2 X\left( t \right) + c_3 \right) dt + \sqrt{c_1 X(t)} dW_1(t) - \sqrt{c_2 X(t)} dW_2(t) + \sqrt{c_3} dW_3(t)
+```@example tut1
+latexify(bdp; form = :sde)
+latexify(bdp; form = :sde, math_delimiters = true) # hide
 ```
 
-where each $W_i(t)$ denotes an independent Brownian Motion. We can solve the CLE
+where each $\mathcal{W}_i$ denotes an independent Brownian Motion (similarly,
+`form = :jump` displays a model's jump process equations, see
+[here](@ref visualisation_latex)). We can solve the CLE
 model by creating an `SDEProblem` and solving it similarly to what we did for ODEs
 above:
 
@@ -340,13 +337,12 @@ giving the ODE model
 \frac{dZ}{dt} &= k \frac{X^2}{2!} \frac{Y^3}{3!}.
 \end{align*}
 ```
-This implicit rescaling of rate constants can be disabled through explicit
-conversion of a [`ReactionSystem`](@ref) to another system via
-[`Base.convert`](@ref) using the `combinatoric_ratelaws=false` keyword
-argument, i.e.
+This implicit rescaling of rate constants can be disabled during conversion of a
+[`ReactionSystem`](@ref) to `System`, for example via [`ode_model`](@ref), using
+the `combinatoric_ratelaws=false` keyword argument, i.e.
 ```julia
 rn = @reaction_network ...
-convert(ODESystem, rn; combinatoric_ratelaws=false)
+ode_model(rn; combinatoric_ratelaws=false)
 ```
 
 For the previous example using this keyword argument would give the rate law
@@ -369,21 +365,26 @@ A more detailed summary of the precise mathematical equations Catalyst can gener
 1. For each of the preceding models we converted the `ReactionSystem` to, i.e.,
    ODEs, jumps, or SDEs, we had two paths for conversion:
 
-    a. Convert to the corresponding ModelingToolkit system and then use it in
-       creating the corresponding problem.
+    a. Convert to the a ModelingToolkitBase `System` and then use it in creating the corresponding problem.
 
     b. Directly create the desired problem type from the `ReactionSystem`.
 
    The latter is more convenient, however, the former will be more efficient if
    one needs to repeatedly create the associated `Problem`.
-2. ModelingToolkit offers many options for optimizing the generated ODEs and
+2. ModelingToolkitBase offers many options for optimizing the generated ODEs and
    SDEs, including options to build functions for evaluating Jacobians and/or
    multithreaded versions of derivative evaluation functions. See the options
    for
-   [`ODEProblem`s](https://mtk.sciml.ai/dev/systems/ODESystem/#DiffEqBase.ODEProblem)
+   [`ODEProblem`s](https://docs.sciml.ai/ModelingToolkit/stable/)
    and
-   [`SDEProblem`s](https://mtk.sciml.ai/dev/systems/SDESystem/#DiffEqBase.SDEProblem).
+   [`SDEProblem`s](https://docs.sciml.ai/ModelingToolkit/stable/).
 
+!!! tip
+    Before digging deeper, skim the [Common Mistakes](@ref common_mistakes) page
+    and the [FAQs](@ref). They cover recurring pitfalls with `@species`/`@parameters`
+    declared outside the DSL, `$` interpolation, and jump/callback saving that
+    fills memory.
+    
 ---
 ## References
 1. [Torkel E. Loman, Yingbo Ma, Vasily Ilin, Shashi Gowda, Niklas Korsbo, Nikhil Yewale, Chris Rackauckas, Samuel A. Isaacson, *Catalyst: Fast and flexible modeling of reaction networks*, PLOS Computational Biology (2023).](https://journals.plos.org/ploscompbiol/article?id=10.1371/journal.pcbi.1011530)

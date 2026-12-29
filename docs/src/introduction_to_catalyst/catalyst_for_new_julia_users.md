@@ -55,7 +55,7 @@ To import a Julia package into a session, you can use the `using PackageName` co
 using Pkg
 Pkg.add("Catalyst")
 ```
-Here, the Julia package manager package (`Pkg`) is by default installed on your computer when Julia is installed, and can be activated directly. Next, we also wish to install the `OrdinaryDiffEq` and `Plots` packages (for numeric simulation of models, and plotting, respectively).
+Here, the Julia package manager package (`Pkg`) is by default installed on your computer when Julia is installed, and can be activated directly. Next, we install the `OrdinaryDiffEq` package, which provides ODE solvers, and the `Plots` package for making graphs. A full list of available `OrdinaryDiffEq` solvers can be found in [its documentation](https://docs.sciml.ai/OrdinaryDiffEq/stable/).
 ```julia
 Pkg.add("OrdinaryDiffEq")
 Pkg.add("Plots")
@@ -169,8 +169,7 @@ nothing # hide
 Previously we have bundled this information into an `ODEProblem` (denoting a deterministic *ordinary differential equation*). Now we wish to simulate our model as a jump process (where each reaction event corresponds to a discrete change in the state of the system). We do this by first processing the inputs to work in a jump model -- an extra step needed for jump models that can be avoided for ODE/SDE models -- and then creating a `JumpProblem` from the inputs:
 ```@example ex2
 using JumpProcesses # hide
-jinput = JumpInputs(sir_model, u0, tspan, params)
-jprob = JumpProblem(jinput)
+jprob = JumpProblem(sir_model, u0, tspan, params)
 nothing # hide
 ```
 Finally, we can now simulate our model using the `solve` function, and plot the solution using the `plot` function.
@@ -245,6 +244,7 @@ Some additional useful Pkg commands are:
 !!! note
     A useful feature of Julia's environment system is that enables the exact definition of what packages and versions were used to execute a script. This supports e.g. reproducibility in academic research. Here, by providing the corresponding Project.toml and Manifest.toml files, you can enable someone to reproduce the exact program used to perform some set of analyses.
 
+Also see the [Common Mistakes](@ref common_mistakes) page once you have tried a few models.
 
 ---
 ## Feedback

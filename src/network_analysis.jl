@@ -1,5 +1,28 @@
 ### Reaction Complex Handling ###
 
+# Checks if a reaction has integer stoichiometry. Used to detect and error on
+# non-integer stoichiometry in network analysis functions.
+function has_integer_stoichiometry(rx::Reaction)
+    return (eltype(rx.substoich) <: Integer) && (eltype(rx.prodstoich) <: Integer)
+end
+
+# Helper function to check all reactions for integer stoichiometry and throw an informative error.
+function check_integer_stoichiometry(rn::ReactionSystem)
+    rxs = reactions(rn)
+    nonint_rxs = filter(!has_integer_stoichiometry, rxs)
+    if !isempty(nonint_rxs)
+        rx_strs = ["  $rx" for rx in nonint_rxs]
+        error(
+            "Network analysis functions require integer stoichiometric coefficients, " *
+                "but the following reaction(s) have non-integer stoichiometry:\n" *
+                join(rx_strs, "\n") *
+                "\n\nNon-integer stoichiometry is not currently supported for " *
+                "network analysis functions."
+        )
+    end
+    return nothing
+end
+
 # get the species indices and stoichiometry while filtering out constant species.
 function filter_constspecs(specs, stoich::AbstractVector{V}, smap) where {V <: Integer}
     isempty(specs) && (return Vector{Int}(), Vector{V}())
@@ -17,7 +40,7 @@ function filter_constspecs(specs, stoich::AbstractVector{V}, smap) where {V <: I
         ids = map(Base.Fix1(getindex, smap), specs)
         filtered_stoich = copy(stoich)
     end
-    ids, filtered_stoich
+    return ids, filtered_stoich
 end
 
 """
@@ -44,6 +67,9 @@ function reactioncomplexmap(rn::ReactionSystem)
     !isempty(nps.complextorxsmap) && return nps.complextorxsmap
     complextorxsmap = nps.complextorxsmap
 
+    # Check for non-integer stoichiometry.
+    check_integer_stoichiometry(rn)
+
     rxs = reactions(rn)
     smap = speciesmap(rn)
     numreactions(rn) > 0 ||
@@ -65,7 +91,7 @@ function reactioncomplexmap(rn::ReactionSystem)
             complextorxsmap[prodrc] = [i => 1]
         end
     end
-    complextorxsmap
+    return complextorxsmap
 end
 
 @doc raw"""
@@ -96,17 +122,20 @@ function reactioncomplexes(rn::ReactionSystem; sparse = false)
     nps = get_networkproperties(rn)
     if isempty(nps.complexes) || (sparse != issparse(nps.complexes))
         complextorxsmap = reactioncomplexmap(rn)
-        nps.complexes, nps.incidencemat = if sparse
+        nps.complexes,
+            nps.incidencemat = if sparse
             reactioncomplexes(SparseMatrixCSC{Int, Int}, rn, complextorxsmap)
         else
             reactioncomplexes(Matrix{Int}, rn, complextorxsmap)
         end
     end
-    nps.complexes, nps.incidencemat
+    return nps.complexes, nps.incidencemat
 end
 
-function reactioncomplexes(::Type{SparseMatrixCSC{Int, Int}}, rn::ReactionSystem,
-        complextorxsmap)
+function reactioncomplexes(
+        ::Type{SparseMatrixCSC{Int, Int}}, rn::ReactionSystem,
+        complextorxsmap
+    )
     complexes = collect(keys(complextorxsmap))
     Is = Int[]
     Js = Int[]
@@ -119,7 +148,7 @@ function reactioncomplexes(::Type{SparseMatrixCSC{Int, Int}}, rn::ReactionSystem
         end
     end
     B = sparse(Is, Js, Vs, length(complexes), numreactions(rn))
-    complexes, B
+    return complexes, B
 end
 
 function reactioncomplexes(::Type{Matrix{Int}}, rn::ReactionSystem, complextorxsmap)
@@ -130,7 +159,7 @@ function reactioncomplexes(::Type{Matrix{Int}}, rn::ReactionSystem, complextorxs
             B[i, j] = σ
         end
     end
-    complexes, B
+    return complexes, B
 end
 
 """
@@ -165,7 +194,7 @@ function complexstoichmat(rn::ReactionSystem; sparse = false)
             complexstoichmat(Matrix{Int}, rn, keys(reactioncomplexmap(rn)))
         end
     end
-    nps.complexstoichmat
+    return nps.complexstoichmat
 end
 
 function complexstoichmat(::Type{SparseMatrixCSC{Int, Int}}, rn::ReactionSystem, rcs)
@@ -179,7 +208,7 @@ function complexstoichmat(::Type{SparseMatrixCSC{Int, Int}}, rn::ReactionSystem,
             push!(Vs, rcel.speciesstoich)
         end
     end
-    Z = sparse(Is, Js, Vs, numspecies(rn), length(rcs))
+    return Z = sparse(Is, Js, Vs, numspecies(rn), length(rcs))
 end
 
 function complexstoichmat(::Type{Matrix{Int}}, rn::ReactionSystem, rcs)
@@ -189,7 +218,165 @@ function complexstoichmat(::Type{Matrix{Int}}, rn::ReactionSystem, rcs)
             Z[rcel.speciesid, i] = rcel.speciesstoich
         end
     end
-    Z
+    return Z
+end
+
+@doc raw"""
+    laplacianmat(rn::ReactionSystem, pmap=Dict(); sparse=false)
+
+Return the negative of the graph Laplacian of the reaction network. The ODE system of a chemical reaction network can be factorized as ``\frac{dx}{dt} = Y A_k Φ(x)``, where ``Y`` is the [`complexstoichmat`](@ref) and ``A_k`` is the negative of the graph Laplacian, and ``Φ`` is the [`massactionvector`](@ref). ``A_k`` is an n-by-n matrix, where n is the number of complexes, where ``A_{ij} = k_{ij}`` if a reaction exists between the two complexes and 0 otherwise.
+
+Returns a symbolic matrix by default, but will return a numerical matrix if parameter values are specified via pmap.
+
+**Warning**: Unlike other Catalyst functions, the `laplacianmat` function will return a `Matrix{Num}` in the symbolic case. This is to allow easier computation of the matrix decomposition of the ODEs, and to ensure that multiplying the sparse form of the matrix will work.
+"""
+function laplacianmat(rn::ReactionSystem, pmap::Dict = Dict(); sparse = false)
+    D = incidencemat(rn; sparse)
+    K = fluxmat(rn, pmap; sparse)
+    return D * K
+end
+
+@doc raw"""
+    fluxmat(rn::ReactionSystem, pmap = Dict(); sparse=false)
+
+Return an r×c matrix ``K`` such that, if complex ``j`` is the substrate complex of reaction ``i``, then ``K_{ij} = k``, the rate constant for this reaction. Mostly a helper function for the network Laplacian, [`laplacianmat`](@ref). Has the useful property that ``\frac{dx}{dt} = S*K*Φ(x)``, where S is the [`netstoichmat`](@ref) or net stoichiometry matrix and ``Φ(x)`` is the [`massactionvector`](@ref).
+    Returns a symbolic matrix by default, but will return a numerical matrix if rate constants are specified as a `Tuple`, `Vector`, or `Dict` of symbol-value pairs via `pmap`.
+
+**Warning**: Unlike other Catalyst functions, the `fluxmat` function will return a `Matrix{Num}` in the symbolic case. This is to allow easier computation of the matrix decomposition of the ODEs, and to ensure that multiplying the sparse form of the matrix will work.
+"""
+function fluxmat(rn::ReactionSystem, pmap::Dict = Dict(); sparse = false)
+    deps = Set{SymbolicT}()
+    for (i, rx) in enumerate(reactions(rn))
+        empty!(deps)
+        get_variables!(deps, rx.rate, species(rn))
+        (!isempty(deps)) &&
+            (error("Reaction $rx's rate constant depends on species $(join(deps, ", ")). `fluxmat` cannot support rate constants of this form."))
+    end
+
+    rates = if isempty(pmap)
+        reactionrates(rn)
+    else
+        substitutevals(rn, pmap, parameters(rn), reactionrates(rn))
+    end
+
+    rcmap = reactioncomplexmap(rn)
+    mtype = eltype(rates) <: SymbolicT ? Num : eltype(rates)
+    if sparse
+        return fluxmat(SparseMatrixCSC{mtype, Int}, rcmap, rates)
+    else
+        return fluxmat(Matrix{mtype}, rcmap, rates)
+    end
+end
+
+function fluxmat(::Type{SparseMatrixCSC{T, Int}}, rcmap, rates) where {T}
+    Is = Int[]
+    Js = Int[]
+    Vs = T[]
+    for (i, (complex, rxs)) in enumerate(rcmap)
+        for (rx, dir) in rxs
+            dir == -1 && begin
+                push!(Is, rx)
+                push!(Js, i)
+                push!(Vs, rates[rx])
+            end
+        end
+    end
+    return Z = sparse(Is, Js, Vs, length(rates), length(rcmap))
+end
+
+function fluxmat(::Type{Matrix{T}}, rcmap, rates) where {T}
+    nr = length(rates)
+    nc = length(rcmap)
+    K = zeros(T, nr, nc)
+    for (i, (complex, rxs)) in enumerate(rcmap)
+        for (rx, dir) in rxs
+            dir == -1 && (K[rx, i] = rates[rx])
+        end
+    end
+    return K
+end
+
+function fluxmat(rn::ReactionSystem, pmap::Vector)
+    pdict = Dict(pmap)
+    return fluxmat(rn, pdict)
+end
+
+function fluxmat(rn::ReactionSystem, pmap::Tuple)
+    pdict = Dict(pmap)
+    return fluxmat(rn, pdict)
+end
+
+# Helper to substitute values into a (vector of) symbolic expressions. The syms are the symbols to substitute and the symexprs are the expressions to substitute into.
+function substitutevals(rn::ReactionSystem, map::Dict, syms, symexprs)
+    length(map) != length(syms) &&
+        error("Incorrect number of parameter-value pairs were specified.")
+    map = symmap_to_varmap(rn, map)
+    map = Dict(value(k) => v for (k, v) in map)
+    return vals = [value(substitute(expr, map)) for expr in symexprs]
+end
+
+"""
+    massactionvector(rn::ReactionSystem, scmap = Dict(); combinatoric_ratelaws = true)
+
+Return the vector whose entries correspond to the "mass action products" of each complex. For example, given the complex A + B, the corresponding entry of the vector would be ``A*B``, and for the complex 2X + Y, the corresponding entry would be ``X^2*Y``. The ODE system of a chemical reaction network can be factorized as ``\frac{dx}{dt} = Y A_k Φ(x)``, where ``Y`` is the [`complexstoichmat`](@ref) and ``A_k`` is the negative of the [`laplacianmat`](@ref). This utility returns ``Φ(x)``.
+
+Returns a symbolic vector by default, but will return a numerical vector if species concentrations are specified as a tuple, vector, or dictionary via scmap.
+
+If the `combinatoric_ratelaws` option is set, will include prefactors for that (see [introduction to Catalyst's rate laws](@ref introduction_to_catalyst_ratelaws). Will default to the default for the system.
+
+**Warning**: Unlike other Catalyst functions, the `massactionvector` function will return a `Vector{Num}` in the symbolic case. This is to allow easier computation of the matrix decomposition of the ODEs.
+"""
+function massactionvector(
+        rn::ReactionSystem, scmap::Dict = Dict();
+        combinatoric_ratelaws = Catalyst.get_combinatoric_ratelaws(rn)
+    )
+    r = numreactions(rn)
+    rxs = reactions(rn)
+    sm = speciesmap(rn)
+
+    for rx in rxs
+        !ismassaction(rx, rn) &&
+            error("The supplied ReactionSystem has non-mass action reaction $rx. The `massactionvector` can only be constructed for mass action networks.")
+    end
+
+    specs = if isempty(scmap)
+        species(rn)
+    else
+        substitutevals(rn, scmap, species(rn), species(rn))
+    end
+
+    if !all(r -> ismassaction(r, rn), rxs)
+        error("The supplied ReactionSystem has reactions that are not ismassaction. The mass action vector is only defined for pure mass action networks.")
+    end
+
+    vtype = eltype(specs) <: SymbolicT ? Num : eltype(specs)
+    Φ = Vector{vtype}()
+    rcmap = reactioncomplexmap(rn)
+    for comp in keys(reactioncomplexmap(rn))
+        subs = map(ce -> getfield(ce, :speciesid), comp)
+        stoich = map(ce -> getfield(ce, :speciesstoich), comp)
+        maprod = prod(vtype[specs[s]^α for (s, α) in zip(subs, stoich)])
+        combinatoric_ratelaws && (maprod /= prod(map(factorial, stoich)))
+        push!(Φ, maprod)
+    end
+
+    return Φ
+end
+
+function massactionvector(
+        rn::ReactionSystem, scmap::Tuple;
+        combinatoric_ratelaws = Catalyst.get_combinatoric_ratelaws(rn)
+    )
+    sdict = Dict(scmap)
+    return massactionvector(rn, sdict; combinatoric_ratelaws)
+end
+
+function massactionvector(
+        rn::ReactionSystem, scmap::Vector;
+        combinatoric_ratelaws = Catalyst.get_combinatoric_ratelaws(rn)
+    )
+    sdict = Dict(scmap)
+    return massactionvector(rn, sdict; combinatoric_ratelaws)
 end
 
 @doc raw"""
@@ -221,7 +408,7 @@ function complexoutgoingmat(rn::ReactionSystem; sparse = false)
             complexoutgoingmat(Matrix{Int}, rn, B)
         end
     end
-    nps.complexoutgoingmat
+    return nps.complexoutgoingmat
 end
 
 function complexoutgoingmat(::Type{SparseMatrixCSC{Int, Int}}, rn::ReactionSystem, B)
@@ -243,7 +430,7 @@ function complexoutgoingmat(::Type{SparseMatrixCSC{Int, Int}}, rn::ReactionSyste
             end
         end
     end
-    sparse(Is, Js, Vs, size(B, 1), size(B, 2))
+    return sparse(Is, Js, Vs, size(B, 1), size(B, 2))
 end
 
 function complexoutgoingmat(::Type{Matrix{Int}}, rn::ReactionSystem, B)
@@ -251,7 +438,7 @@ function complexoutgoingmat(::Type{Matrix{Int}}, rn::ReactionSystem, B)
     for (I, b) in pairs(Δ)
         (b == 1) && (Δ[I] = 0)
     end
-    Δ
+    return Δ
 end
 
 """
@@ -275,7 +462,7 @@ function incidencematgraph(rn::ReactionSystem)
         isempty(nps.incidencemat) && reactioncomplexes(rn)
         nps.incidencegraph = incidencematgraph(nps.incidencemat)
     end
-    nps.incidencegraph
+    return nps.incidencegraph
 end
 
 function incidencematgraph(incidencemat::Matrix{Int})
@@ -314,6 +501,51 @@ function incidencematgraph(incidencemat::SparseMatrixCSC{Int, Int})
     return graph
 end
 
+"""
+    species_reaction_graph(rn::ReactionSystem)
+
+Construct a directed simple graph where there are two types of nodes: species and reactions.
+An edge from a species *s* to reaction *r* indicates that *s* is a reactant for *r*, and
+an edge from a reaction *r* to a species *s* indicates that *s* is a product of *r*. By
+default, the species vertices are listed first, so the first *n* indices correspond to
+species nodes.
+
+Notes:
+- This is equivalent to the Petri net representation of a chemical reaction network.
+- The graph always has `numspecies(rn) + numreactions(rn)` vertices, with vertex
+  `numspecies(rn) + i` corresponding to the `i`th reaction of `reactions(rn)`.
+- Constant species are not included in the graph, as their contribution is treated as part
+  of the rate constant. i.e. if species `A` is constant then the reaction `A + B --> C`
+  contributes the same edges as `B --> C`.
+
+For example,
+```julia
+sir = @reaction_network SIR begin
+    β, S + I --> 2I
+    ν, I --> R
+end
+species_reaction_graph(sir)
+```
+"""
+function species_reaction_graph(rn::ReactionSystem)
+    specs = species(rn)
+    rxs = reactions(rn)
+    sm = speciesmap(rn)
+    s = length(specs)
+
+    # Pre-size so that there is always a vertex for every species and reaction.
+    srg = Graphs.SimpleDiGraph(s + numreactions(rn))
+    for (i, rx) in enumerate(rxs)
+        for spec in rx.substrates
+            !isconstant(spec) && Graphs.add_edge!(srg, sm[spec], s + i)
+        end
+        for spec in rx.products
+            !isconstant(spec) && Graphs.add_edge!(srg, s + i, sm[spec])
+        end
+    end
+    return srg
+end
+
 ### Linkage, Deficiency, Reversibility ###
 
 """
@@ -343,7 +575,7 @@ function linkageclasses(rn::ReactionSystem)
     if isempty(nps.linkageclasses)
         nps.linkageclasses = linkageclasses(incidencematgraph(rn))
     end
-    nps.linkageclasses
+    return nps.linkageclasses
 end
 
 linkageclasses(incidencegraph) = Graphs.connected_components(incidencegraph)
@@ -351,15 +583,28 @@ linkageclasses(incidencegraph) = Graphs.connected_components(incidencegraph)
 """
     stronglinkageclasses(rn::ReactionSystem)
 
-    Return the strongly connected components of a reaction network's incidence graph (i.e. sub-groups of reaction complexes such that every complex is reachable from every other one in the sub-group).
-"""
+Return the strongly connected components of a reaction network's incidence
+graph.
 
+Each returned vector contains the indices of reaction complexes for which every
+complex in the component is reachable from every other complex in that
+component.
+
+# Examples
+```julia
+rn = @reaction_network begin
+    (k1, k2), A <--> B
+    k3, B --> C
+end
+stronglinkageclasses(rn)
+```
+"""
 function stronglinkageclasses(rn::ReactionSystem)
     nps = get_networkproperties(rn)
     if isempty(nps.stronglinkageclasses)
         nps.stronglinkageclasses = stronglinkageclasses(incidencematgraph(rn))
     end
-    nps.stronglinkageclasses
+    return nps.stronglinkageclasses
 end
 
 stronglinkageclasses(incidencegraph) = Graphs.strongly_connected_components(incidencegraph)
@@ -367,9 +612,20 @@ stronglinkageclasses(incidencegraph) = Graphs.strongly_connected_components(inci
 """
     terminallinkageclasses(rn::ReactionSystem)
 
-    Return the terminal strongly connected components of a reaction network's incidence graph (i.e. sub-groups of reaction complexes that are 1) strongly connected and 2) every outgoing reaction from a complex in the component produces a complex also in the component).
-"""
+Return the terminal strong linkage classes of a reaction network.
 
+A terminal linkage class is strongly connected and has no outgoing reaction to a
+complex outside the class.
+
+# Examples
+```julia
+rn = @reaction_network begin
+    (k1, k2), A <--> B
+    k3, B --> C
+end
+terminallinkageclasses(rn)
+```
+"""
 function terminallinkageclasses(rn::ReactionSystem)
     nps = get_networkproperties(rn)
     if isempty(nps.terminallinkageclasses)
@@ -377,10 +633,10 @@ function terminallinkageclasses(rn::ReactionSystem)
         tslcs = filter(lc -> isterminal(lc, rn), slcs)
         nps.terminallinkageclasses = tslcs
     end
-    nps.terminallinkageclasses
+    return nps.terminallinkageclasses
 end
 
-# Helper function for terminallinkageclasses. Given a linkage class and a reaction network, say whether the linkage class is terminal, 
+# Helper function for terminallinkageclasses. Given a linkage class and a reaction network, say whether the linkage class is terminal,
 # i.e. all outgoing reactions from complexes in the linkage class produce a complex also in the linkage class
 function isterminal(lc::Vector, rn::ReactionSystem)
     imat = incidencemat(rn)
@@ -389,13 +645,13 @@ function isterminal(lc::Vector, rn::ReactionSystem)
         # Find the index of the reactant complex for a given reaction
         s = findfirst(==(-1), @view imat[:, r])
 
-        # If the reactant complex is in the linkage class, check whether the product complex is also in the linkage class. If any of them are not, return false. 
+        # If the reactant complex is in the linkage class, check whether the product complex is also in the linkage class. If any of them are not, return false.
         if s in Set(lc)
             p = findfirst(==(1), @view imat[:, r])
             p in Set(lc) ? continue : return false
         end
     end
-    true
+    return true
 end
 
 function isforestlike(rn::ReactionSystem)
@@ -408,7 +664,7 @@ function isforestlike(rn::ReactionSystem)
         nps = get_networkproperties(subnet)
         isempty(nps.incidencemat) && reactioncomplexes(subnet; sparse = sparseig)
     end
-    all(Graphs.is_tree ∘ SimpleGraph ∘ incidencematgraph, subnets)
+    return all(Graphs.is_tree ∘ SimpleGraph ∘ incidencematgraph, subnets)
 end
 
 @doc raw"""
@@ -437,19 +693,25 @@ function deficiency(rn::ReactionSystem)
 
     # Check if deficiency has been computed already (initialized to -1)
     if nps.deficiency == -1
-        conservationlaws(rn)
-        r = nps.rank
         ig = incidencematgraph(rn)
         lc = linkageclasses(rn)
+        conservationlaws(rn)
+        r = nps.rank
         nps.deficiency = Graphs.nv(ig) - length(lc) - r
     end
-    nps.deficiency
+    return nps.deficiency
 end
 
 # Used in the subsequent function.
 function subnetworkmapping(linkageclass, allrxs, complextorxsmap, p)
-    rxinds = sort!(collect(Set(rxidx for rcidx in linkageclass
-    for rxidx in complextorxsmap[rcidx])))
+    rxinds = sort!(
+        collect(
+            Set(
+                rxidx for rcidx in linkageclass
+                    for rxidx in complextorxsmap[rcidx]
+            )
+        )
+    )
     rxs = allrxs[rxinds]
     specset = Set(s for rx in rxs for s in rx.substrates if !isconstant(s))
     for rx in rxs
@@ -458,11 +720,12 @@ function subnetworkmapping(linkageclass, allrxs, complextorxsmap, p)
         end
     end
     specs = collect(specset)
-    newps = Vector{eltype(p)}()
+    newps = Set{eltype(p)}()
     for rx in rxs
         Symbolics.get_variables!(newps, rx.rate, p)
     end
-    rxs, specs, newps   # reactions and species involved in reactions of subnetwork
+    newps_vec = collect(newps)
+    return rxs, specs, newps_vec   # reactions and species involved in reactions of subnetwork
 end
 
 """
@@ -491,10 +754,12 @@ function subnetworks(rs::ReactionSystem)
     for i in 1:length(lcs)
         reacs, specs, newps = subnetworkmapping(lcs[i], rxs, complextorxsmap, p)
         newname = Symbol(nameof(rs), "_", i)
-        push!(subnetworks,
-            ReactionSystem(reacs, t, specs, newps; name = newname, spatial_ivs))
+        push!(
+            subnetworks,
+            ReactionSystem(reacs, t, specs, newps; name = newname, spatial_ivs)
+        )
     end
-    subnetworks
+    return subnetworks
 end
 
 """
@@ -520,7 +785,7 @@ function linkagedeficiencies(rs::ReactionSystem)
         nps = get_networkproperties(subnet)
         δ[i] = length(lcs[i]) - 1 - nps.rank
     end
-    δ
+    return δ
 end
 
 """
@@ -539,7 +804,7 @@ isreversible(sir)
 """
 function isreversible(rn::ReactionSystem)
     ig = incidencematgraph(rn)
-    Graphs.reverse(ig) == ig
+    return Graphs.reverse(ig) == ig
 end
 
 """
@@ -568,7 +833,7 @@ function isweaklyreversible(rn::ReactionSystem, subnets)
     end
 
     # A network is weakly reversible if all of its subnetworks are strongly connected
-    all(Graphs.is_strongly_connected ∘ incidencematgraph, subnets)
+    return all(Graphs.is_strongly_connected ∘ incidencematgraph, subnets)
 end
 
 ### Conservation Laws ###
@@ -583,11 +848,12 @@ isconserved(p)
 Checks if the input parameter (`p`) is a conserved quantity (i.e. have the `conserved`)
 metadata.
 """
-isconserved(x::Num, args...) = isconserved(Symbolics.unwrap(x), args...)
+isconserved(x::Num, args...) = isconserved(unwrap(x), args...)
 function isconserved(x, default = false)
-    p = Symbolics.getparent(x, nothing)
-    p === nothing || (x = p)
-    Symbolics.getmetadata(x, ConservedParameter, default)
+    if iscall(x) && operation(x) === getindex
+        x = first(arguments(x))
+    end
+    return Symbolics.getmetadata(x, ConservedParameter, default)
 end
 
 """
@@ -617,7 +883,7 @@ gives
 function conservedequations(rn::ReactionSystem)
     conservationlaws(rn)
     nps = get_networkproperties(rn)
-    nps.conservedeqs
+    return nps.conservedeqs
 end
 
 """
@@ -647,7 +913,7 @@ gives
 function conservationlaw_constants(rn::ReactionSystem)
     conservationlaws(rn)
     nps = get_networkproperties(rn)
-    nps.constantdefs
+    return nps.constantdefs
 end
 
 """
@@ -658,35 +924,38 @@ conservation laws, each represented as a row in the output.
 """
 function conservationlaws(nsm::Matrix; col_order = nothing)
     conslaws = positive_nullspace(nsm'; col_order = col_order)
-    Matrix(conslaws)
+    return Matrix(conslaws)
 end
 
 # Used in the subsequent function.
 function cache_conservationlaw_eqs!(rn::ReactionSystem, N::AbstractMatrix, col_order)
-    nullity = size(N, 1)
+    nullity = size(N, 1)             # number of cons laws
     r = numspecies(rn) - nullity     # rank of the netstoichmat
     sts = species(rn)
     indepidxs = col_order[begin:r]
     indepspecs = sts[indepidxs]
     depidxs = col_order[(r + 1):end]
     depspecs = sts[depidxs]
-    constants = MT.unwrap(only(
-        @parameters $(CONSERVED_CONSTANT_SYMBOL)[1:nullity] [conserved = true]))
 
-    conservedeqs = Equation[]
-    constantdefs = Equation[]
+    # Compute the rhs terms for each conservation constant.
+    rhs_terms = Vector{SymbolicT}(undef, nullity)
     for (i, depidx) in enumerate(depidxs)
         scaleby = (N[i, depidx] != 1) ? N[i, depidx] : one(eltype(N))
-        (scaleby != 0) || error("Error, found a zero in the conservation law matrix where "
-              *
-              "one was not expected.")
+        (scaleby != 0) ||
+            error("Error, found a zero in the conservation law matrix where one was not expected.")
         coefs = @view N[i, indepidxs]
-        terms = sum(p -> p[1] / scaleby * p[2], zip(coefs, indepspecs))
-        eq = depspecs[i] ~ constants[i] - terms
-        push!(conservedeqs, eq)
-        eq = constants[i] ~ depspecs[i] + terms
-        push!(constantdefs, eq)
+        rhs_terms[i] = sum(p -> p[1] / scaleby * p[2], zip(coefs, indepspecs))
     end
+
+    # Declare the conservation constant parameters
+    #`using guesses is for consistency and possibly faster initialisation
+    guesses = [Initial(depspecs[i] + rhs_terms[i]) for i in 1:nullity]
+    Γs = @parameters $(CONSERVED_CONSTANT_SYMBOL)[1:nullity] = missing [conserved = true, guess = guesses]
+    constants = unwrap(only(Γs))
+
+    # Creates the conservation constant and conservation equation equations.
+    conservedeqs = [depspecs[i] ~ constants[i] - rhs_terms[i] for i in 1:nullity]
+    constantdefs = [constants[i] ~ depspecs[i] + rhs_terms[i] for i in 1:nullity]
 
     # cache in the system
     nps = get_networkproperties(rn)
@@ -696,8 +965,9 @@ function cache_conservationlaw_eqs!(rn::ReactionSystem, N::AbstractMatrix, col_o
     nps.depspecs = Set(depspecs)
     nps.conservedeqs = conservedeqs
     nps.constantdefs = constantdefs
+    nps.conservedconst = constants
 
-    nothing
+    return nothing
 end
 
 """
@@ -716,7 +986,7 @@ function conservationlaws(rs::ReactionSystem)
     nsm = netstoichmat(rs)
     nps.conservationmat = conservationlaws(nsm; col_order = nps.col_order)
     cache_conservationlaw_eqs!(rs, nps.conservationmat, nps.col_order)
-    nps.conservationmat
+    return nps.conservationmat
 end
 
 """
@@ -724,7 +994,18 @@ end
 
 Compute conserved quantities for a system with the given conservation laws.
 """
-conservedquantities(state, cons_laws) = cons_laws * state
+conservedquantities(state, cons_laws) = cons_laws * MT.wrap(state)
+
+"""
+    num_cons_laws(rs)
+
+Returns the number of conservation laws in the system. If the conservation laws have not been computed yet, this will compute them.
+"""
+function num_cons_laws(rs::ReactionSystem)
+    nps = get_networkproperties(rs)
+    isempty(nps.conservationmat) && conservationlaws(rs)
+    return nps.nullity
+end
 
 # If u0s are not given while conservation laws are present, throws an error.
 # Used in HomotopyContinuation and BifurcationKit extensions.
@@ -732,42 +1013,57 @@ conservedquantities(state, cons_laws) = cons_laws * state
 # (not whether these are enough for computing conserved quantities, this will yield a less informative error).
 function conservationlaw_errorcheck(rs, pre_varmap)
     vars_with_vals = Set(p[1] for p in pre_varmap)
-    any(s -> s in vars_with_vals, species(rs)) && return
-    isempty(conservedequations(Catalyst.flatten(rs))) ||
-        error("The system has conservation laws but initial conditions were not provided for some species.")
+    missing_cl_vals = filter(sp -> (sp ∉ vars_with_vals) && !MT.hasdefault(sp), conslaw_species(rs))
+    isempty(missing_cl_vals) && return
+    error("The system has conservation laws but initial conditions were not provided for these conservation law-involved species: $(missing_cl_vals).")
+end
+
+# Returns a vector with all species that are involved in conservation laws.
+# Note: uses Symbolics.get_variables! instead of MT.collect_vars! because
+# the latter fails to extract variables on Julia 1.10 LTS (empty result
+# despite valid input expressions).
+function conslaw_species(rs::ReactionSystem)
+    conservationlaws(rs)
+    nps = get_networkproperties(rs)
+    cl_sps = OrderedSet{SymbolicT}()
+    for cons_eq in nps.constantdefs
+        get_variables!(cl_sps, cons_eq.rhs)
+    end
+    return cl_sps
 end
 
 """
     isdetailedbalanced(rs::ReactionSystem, parametermap; reltol=1e-9, abstol)
 
 Constructively compute whether a kinetic system (a reaction network with a set of rate constants) will admit detailed-balanced equilibrium
-solutions, using the Wegscheider conditions, [Feinberg, 1989](https://www.sciencedirect.com/science/article/pii/0009250989851243). A detailed-balanced solution is one for which the rate of every forward reaction exactly equals its reverse reaction. Accepts a dictionary, vector, or tuple of variable-to-value mappings, e.g. [k1 => 1.0, k2 => 2.0,...]. 
+solutions, using the Wegscheider conditions, [Feinberg, 1989](https://www.sciencedirect.com/science/article/pii/0009250989851243). A detailed-balanced solution is one for which the rate of every forward reaction exactly equals its reverse reaction. Accepts a dictionary, vector, or tuple of variable-to-value mappings, e.g. [k1 => 1.0, k2 => 2.0,...].
 """
-
-function isdetailedbalanced(rs::ReactionSystem, parametermap::Dict; abstol=0, reltol=1e-9)
+function isdetailedbalanced(rs::ReactionSystem, parametermap::Dict; abstol = 0, reltol = 1.0e-9)
     if length(parametermap) != numparams(rs)
         error("Incorrect number of parameters specified.")
     elseif !isreversible(rs)
         return false
     elseif !all(r -> ismassaction(r, rs), reactions(rs))
-        error("The supplied ReactionSystem has reactions that are not ismassaction. Testing for being complex balanced is currently only supported for pure mass action networks.")
+        error("The supplied ReactionSystem has reactions that are not ismassaction. Testing for being detailed balanced is currently only supported for pure mass action networks.")
     end
 
     isforestlike(rs) && deficiency(rs) == 0 && return true
 
     pmap = symmap_to_varmap(rs, parametermap)
-    pmap = Dict(ModelingToolkit.value(k) => v for (k, v) in pmap)
+    pmap = Dict(value(k) => v for (k, v) in pmap)
 
-    # Construct reaction-complex graph 
+    # Construct reaction-complex graph
     complexes, D = reactioncomplexes(rs)
     img = incidencematgraph(rs)
     undir_img = SimpleGraph(incidencematgraph(rs))
-    K = ratematrix(rs, pmap)
+    K = adjacencymat(rs, pmap)
 
     spanning_forest = Graphs.kruskal_mst(undir_img)
     outofforest_edges = setdiff(collect(edges(undir_img)), spanning_forest)
 
-    # Independent Cycle Conditions: for any cycle we create by adding in an out-of-forest reaction, the product of forward reaction rates over the cycle must equal the product of reverse reaction rates over the cycle.  
+    # Independent Cycle Conditions: for any cycle we create by adding in an out-of-forest
+    # reaction, the product of forward reaction rates over the cycle must equal the product
+    # of reverse reaction rates over the cycle.
     for edge in outofforest_edges
         g = SimpleGraph([spanning_forest..., edge])
         ic = Graphs.cycle_basis(g)[1]
@@ -776,8 +1072,9 @@ function isdetailedbalanced(rs::ReactionSystem, parametermap::Dict; abstol=0, re
         isapprox(fwd, rev; atol = abstol, rtol = reltol) ? continue : return false
     end
 
-    # Spanning Forest Conditions: for non-deficiency 0 networks, we get an additional δ equations. Choose an orientation for each reaction pair in the spanning forest (we will take the one given by default from kruskal_mst).  
-
+    # Spanning Forest Conditions: for non-deficiency 0 networks, we get an additional δ
+    # equations. Choose an orientation for each reaction pair in the spanning forest (we
+    # will take the one given by default from kruskal_mst).
     if deficiency(rs) > 0
         rxn_idxs = [edgeindex(D, Graphs.src(e), Graphs.dst(e)) for e in spanning_forest]
         S_F = netstoichmat(rs)[:, rxn_idxs]
@@ -785,19 +1082,27 @@ function isdetailedbalanced(rs::ReactionSystem, parametermap::Dict; abstol=0, re
 
         for i in 1:size(sols, 2)
             α = sols[:, i]
-            fwd = prod([K[Graphs.src(e), Graphs.dst(e)]^α[i]
-                        for (e, i) in zip(spanning_forest, 1:length(α))])
-            rev = prod([K[Graphs.dst(e), Graphs.src(e)]^α[i]
-                        for (e, i) in zip(spanning_forest, 1:length(α))])
+            fwd = prod(
+                [
+                    K[Graphs.src(e), Graphs.dst(e)]^α[i]
+                        for (e, i) in zip(spanning_forest, 1:length(α))
+                ]
+            )
+            rev = prod(
+                [
+                    K[Graphs.dst(e), Graphs.src(e)]^α[i]
+                        for (e, i) in zip(spanning_forest, 1:length(α))
+                ]
+            )
             isapprox(fwd, rev; atol = abstol, rtol = reltol) ? continue : return false
         end
     end
 
-    true
+    return true
 end
 
 # Helper to find the index of the reaction with a given reactant and product complex.
-function edgeindex(imat, src::T, dst::T) where T <: Int
+function edgeindex(imat, src::T, dst::T) where {T <: Int}
     for i in 1:size(imat, 2)
         (imat[src, i] == -1) && (imat[dst, i] == 1) && return i
     end
@@ -806,12 +1111,12 @@ end
 
 function isdetailedbalanced(rs::ReactionSystem, parametermap::Vector{<:Pair})
     pdict = Dict(parametermap)
-    isdetailedbalanced(rs, pdict)
+    return isdetailedbalanced(rs, pdict)
 end
 
 function isdetailedbalanced(rs::ReactionSystem, parametermap::Tuple{<:Pair})
     pdict = Dict(parametermap)
-    isdetailedbalanced(rs, pdict)
+    return isdetailedbalanced(rs, pdict)
 end
 
 function isdetailedbalanced(rs::ReactionSystem, parametermap)
@@ -819,53 +1124,25 @@ function isdetailedbalanced(rs::ReactionSystem, parametermap)
 end
 
 """
-    iscomplexbalanced(rs::ReactionSystem, parametermap)
+    iscomplexbalanced(rs::ReactionSystem, parametermap; sparse = false)
 
 Constructively compute whether a network will have complex-balanced equilibrium
-solutions, following the method in van der Schaft et al., [2015](https://link.springer.com/article/10.1007/s10910-015-0498-2#Sec3). 
-Accepts a dictionary, vector, or tuple of variable-to-value mappings, e.g. [k1 => 1.0, k2 => 2.0,...]. 
+solutions, following the method in van der Schaft et al., [2015](https://link.springer.com/article/10.1007/s10910-015-0498-2#Sec3).
+
+Requires the specification of values for the parameters/rate constants. Accepts a dictionary, vector, or tuple of parameter-to-value mappings, e.g. [k1 => 1.0, k2 => 2.0,...].
 """
-
-function iscomplexbalanced(rs::ReactionSystem, parametermap::Dict)
-    if length(parametermap) != numparams(rs)
-        error("Incorrect number of parameters specified.")
-    end
-
-    pmap = symmap_to_varmap(rs, parametermap)
-    pmap = Dict(ModelingToolkit.value(k) => v for (k, v) in pmap)
-
-    sm = speciesmap(rs)
-    cm = reactioncomplexmap(rs)
-    complexes, D = reactioncomplexes(rs)
+function iscomplexbalanced(rs::ReactionSystem, parametermap::Dict; sparse = false)
     rxns = reactions(rs)
-    nc = length(complexes)
-    nr = numreactions(rs)
-    nm = numspecies(rs)
-
     if !all(r -> ismassaction(r, rs), rxns)
         error("The supplied ReactionSystem has reactions that are not ismassaction. Testing for being complex balanced is currently only supported for pure mass action networks.")
     end
 
-    rates = [substitute(rate, pmap) for rate in reactionrates(rs)]
-
-    # Construct kinetic matrix, K
-    K = zeros(nr, nc)
-    for c in 1:nc
-        complex = complexes[c]
-        for (r, dir) in cm[complex]
-            rxn = rxns[r]
-            if dir == -1
-                K[r, c] = rates[r]
-            end
-        end
-    end
-
-    L = -D * K
-    S = netstoichmat(rs)
+    D = incidencemat(rs; sparse)
+    S = netstoichmat(rs; sparse)
 
     # Compute ρ using the matrix-tree theorem
     g = incidencematgraph(rs)
-    R = ratematrix(rs, rates)
+    R = adjacencymat(rs, parametermap; sparse)
     ρ = matrixtree(g, R)
 
     # Determine if 1) ρ is positive and 2) D^T Ln ρ lies in the image of S^T
@@ -883,12 +1160,12 @@ end
 
 function iscomplexbalanced(rs::ReactionSystem, parametermap::Vector{<:Pair})
     pdict = Dict(parametermap)
-    iscomplexbalanced(rs, pdict)
+    return iscomplexbalanced(rs, pdict)
 end
 
 function iscomplexbalanced(rs::ReactionSystem, parametermap::Tuple)
     pdict = Dict(parametermap)
-    iscomplexbalanced(rs, pdict)
+    return iscomplexbalanced(rs, pdict)
 end
 
 function iscomplexbalanced(rs::ReactionSystem, parametermap)
@@ -896,51 +1173,82 @@ function iscomplexbalanced(rs::ReactionSystem, parametermap)
 end
 
 """
-    ratematrix(rs::ReactionSystem, parametermap)
+    adjacencymat(rs::ReactionSystem, pmap = Dict(); sparse = false)
 
-    Given a reaction system with n complexes, outputs an n-by-n matrix where R_{ij} is the rate 
-    constant of the reaction between complex i and complex j. Accepts a dictionary, vector, or tuple 
-    of variable-to-value mappings, e.g. [k1 => 1.0, k2 => 2.0,...]. 
+    Given a reaction system with n complexes, outputs an n-by-n matrix where R_{ij} is the rate
+    constant of the reaction between complex i and complex j. Accepts a dictionary, vector, or tuple
+    of variable-to-value mappings, e.g. [k1 => 1.0, k2 => 2.0,...].
+
+    Equivalent to the adjacency matrix of the weighted graph whose weights are the
+    reaction rates.
+    Returns a symbolic matrix by default, but will return a numerical matrix if parameter values are specified via pmap.
+
+    The difference between this matrix and [`fluxmat`](@ref) is quite subtle. The non-zero entries to both matrices are the rate constants. However:
+        - In `fluxmat`, the rows represent complexes and columns represent reactions, and an entry (c, r) is non-zero if reaction r's source complex is c.
+        - In `adjacencymat`, the rows and columns both represent complexes, and an entry (c1, c2) is non-zero if there is a reaction c1 --> c2.
 """
+function adjacencymat(rn::ReactionSystem, pmap::Dict = Dict(); sparse = false)
+    deps = Set{SymbolicT}()
+    for (i, rx) in enumerate(reactions(rn))
+        empty!(deps)
+        get_variables!(deps, rx.rate, species(rn))
+        (!isempty(deps)) &&
+            (error("Reaction $rx's rate constant depends on species $(join(deps, ", ")). `adjacencymat` cannot support rate constants of this form."))
+    end
 
-function ratematrix(rs::ReactionSystem, rates::Vector{Float64})
-    complexes, D = reactioncomplexes(rs)
-    n = length(complexes)
-    rxns = reactions(rs)
-    ratematrix = zeros(n, n)
+    rates = if isempty(pmap)
+        reactionrates(rn)
+    else
+        substitutevals(rn, pmap, parameters(rn), reactionrates(rn))
+    end
+    mtype = eltype(rates) <: SymbolicT ? Num : eltype(rates)
 
-    for r in 1:length(rxns)
-        rxn = rxns[r]
+    if sparse
+        return adjacencymat(SparseMatrixCSC{mtype, Int}, incidencemat(rn), rates)
+    else
+        return adjacencymat(Matrix{mtype}, incidencemat(rn), rates)
+    end
+end
+
+function adjacencymat(::Type{SparseMatrixCSC{T, Int}}, D, rates) where {T}
+    Is = Int[]
+    Js = Int[]
+    Vs = T[]
+    nc = size(D, 1)
+
+    for r in 1:length(rates)
         s = findfirst(==(-1), @view D[:, r])
         p = findfirst(==(1), @view D[:, r])
-        ratematrix[s, p] = rates[r]
+        push!(Is, s)
+        push!(Js, p)
+        push!(Vs, rates[r])
     end
-    ratematrix
+    return A = sparse(Is, Js, Vs, nc, nc)
 end
 
-function ratematrix(rs::ReactionSystem, parametermap::Dict)
-    if length(parametermap) != numparams(rs)
-        error("Incorrect number of parameters specified.")
+function adjacencymat(::Type{Matrix{T}}, D, rates) where {T}
+    nc = size(D, 1)
+    A = zeros(T, nc, nc)
+
+    for r in 1:length(rates)
+        s = findfirst(==(-1), @view D[:, r])
+        p = findfirst(==(1), @view D[:, r])
+        A[s, p] = rates[r]
     end
-
-    pmap = symmap_to_varmap(rs, parametermap)
-    pmap = Dict(ModelingToolkit.value(k) => v for (k, v) in pmap)
-
-    rates = [substitute(rate, pmap) for rate in reactionrates(rs)]
-    ratematrix(rs, rates)
+    return A
 end
 
-function ratematrix(rs::ReactionSystem, parametermap::Vector{<:Pair})
-    pdict = Dict(parametermap)
-    ratematrix(rs, pdict)
+function adjacencymat(rn::ReactionSystem, pmap::Vector{<:Pair}; sparse = false)
+    pdict = Dict(pmap)
+    return adjacencymat(rn, pdict; sparse)
 end
 
-function ratematrix(rs::ReactionSystem, parametermap::Tuple)
-    pdict = Dict(parametermap)
-    ratematrix(rs, pdict)
+function adjacencymat(rn::ReactionSystem, pmap::Tuple; sparse = false)
+    pdict = Dict(pmap)
+    return adjacencymat(rn, pdict; sparse)
 end
 
-function ratematrix(rs::ReactionSystem, parametermap)
+function adjacencymat(rn::ReactionSystem, pmap)
     error("Parameter map must be a dictionary, tuple, or vector of symbol/value pairs.")
 end
 
@@ -974,7 +1282,7 @@ function matrixtree(g::SimpleDiGraph, distmx::Matrix)
     # constructed rooted trees for every vertex, compute sum
     for v in 1:n
         rootedTrees = [reverse(Graphs.bfs_tree(t, v, dir = :in)) for t in trees]
-        π[v] = sum([treeweight(t, g, distmx) for t in rootedTrees])
+        π[v] = convert(eltype(π), value(sum([treeweight(t, g, distmx) for t in rootedTrees])))
     end
 
     # sum the contributions
@@ -988,31 +1296,31 @@ function treeweight(t::SimpleDiGraph, g::SimpleDiGraph, distmx::Matrix)
         t = Graphs.dst(e)
         prod *= distmx[s, t]
     end
-    prod
+    return prod
 end
 
 """
     cycles(rs::ReactionSystem)
 
-    Returns the matrix of a basis of cycles (or flux vectors), or a basis for reaction fluxes for which the system is at steady state. 
-    These correspond to right eigenvectors of the stoichiometric matrix. Equivalent to [`fluxmodebasis`](@ref). 
+    Returns the matrix of a basis of cycles (or flux vectors), or a basis for reaction
+    fluxes for which the system is at steady state. These correspond to right eigenvectors
+    of the stoichiometric matrix. Equivalent to [`fluxmodebasis`](@ref).
 """
-
 function cycles(rs::ReactionSystem)
     nps = get_networkproperties(rs)
     nsm = netstoichmat(rs)
     !isempty(nps.cyclemat) && return nps.cyclemat
     nps.cyclemat = cycles(nsm; col_order = nps.col_order)
-    nps.cyclemat
+    return nps.cyclemat
 end
 
 function cycles(nsm::Matrix; col_order = nothing)
-    positive_nullspace(nsm; col_order)
+    return positive_nullspace(nsm; col_order)
 end
 
 function positive_nullspace(M::T; col_order = nothing) where {T <: AbstractMatrix}
     # compute the left nullspace over the integers
-    N = MT.nullspace(M; col_order)
+    N = nullspace(M; col_order)
 
     # if all coefficients for a cycle are negative, make positive
     for Ncol in eachcol(N)
@@ -1020,21 +1328,22 @@ function positive_nullspace(M::T; col_order = nothing) where {T <: AbstractMatri
     end
 
     # check we haven't overflowed
-    iszero(M * N) || error("Calculation of the cycle matrix was inaccurate, "
-          * "likely due to numerical overflow. Please use a larger integer "
-          * "type like Int128 or BigInt for the net stoichiometry matrix.")
+    iszero(M * N) || error(
+        "Calculation of the cycle matrix was inaccurate, "
+            * "likely due to numerical overflow. Please use a larger integer "
+            * "type like Int128 or BigInt for the net stoichiometry matrix."
+    )
 
-    T(N)
+    return T(N)
 end
 
 """
     fluxvectors(rs::ReactionSystem)
 
-    See documentation for [`cycles`](@ref). 
+    See documentation for [`cycles`](@ref).
 """
-
 function fluxvectors(rs::ReactionSystem)
-    cycles(rs)
+    return cycles(rs)
 end
 
 ### Deficiency one
@@ -1042,9 +1351,8 @@ end
 """
     satisfiesdeficiencyone(rn::ReactionSystem)
 
-    Check if a reaction network obeys the conditions of the deficiency one theorem, which ensures that there is only one equilibrium for every positive stoichiometric compatibility class.
+Check if a reaction network obeys the conditions of the deficiency one theorem, which ensures that there is only one equilibrium for every positive stoichiometric compatibility class.
 """
-
 function satisfiesdeficiencyone(rn::ReactionSystem)
     all(r -> ismassaction(r, rn), reactions(rn)) ||
         error("The deficiency one theorem is only valid for reaction networks that are mass action.")
@@ -1055,34 +1363,32 @@ function satisfiesdeficiencyone(rn::ReactionSystem)
     lcs = linkageclasses(rn)
     tslcs = terminallinkageclasses(rn)
 
-    # Check the conditions for the deficiency one theorem: 
-    #   1) the deficiency of each individual linkage class is at most 1; 
-    #   2) the sum of the linkage deficiencies is the total deficiency, and 
-    #   3) there is only one terminal linkage class per linkage class. 
-    all(<=(1), δ_l) && (sum(δ_l) == δ) && (length(lcs) == length(tslcs))
+    # Check the conditions for the deficiency one theorem:
+    #   1) the deficiency of each individual linkage class is at most 1;
+    #   2) the sum of the linkage deficiencies is the total deficiency, and
+    #   3) there is only one terminal linkage class per linkage class.
+    return all(<=(1), δ_l) && (sum(δ_l) == δ) && (length(lcs) == length(tslcs))
 end
 
 """
     satisfiesdeficiencyzero(rn::ReactionSystem)
 
-    Check if a reaction network obeys the conditions of the deficiency zero theorem, which ensures that there is only one equilibrium for every positive stoichiometric compatibility class, this equilibrium is asymptotically stable, and this equilibrium is complex balanced.
+Check if a reaction network obeys the conditions of the deficiency zero theorem, which ensures that there is only one equilibrium for every positive stoichiometric compatibility class, this equilibrium is asymptotically stable, and this equilibrium is complex balanced.
 """
-
 function satisfiesdeficiencyzero(rn::ReactionSystem)
     all(r -> ismassaction(r, rn), reactions(rn)) ||
         error("The deficiency zero theorem is only valid for reaction networks that are mass action.")
     δ = deficiency(rn)
-    δ == 0 && isweaklyreversible(rn, subnetworks(rn))
+    return δ == 0 && isweaklyreversible(rn, subnetworks(rn))
 end
 
 """
     robustspecies(rn::ReactionSystem)
 
-    Return a vector of indices corresponding to species that are concentration robust, i.e. for every positive equilbrium, the concentration of species s will be the same. 
+    Return a vector of indices corresponding to species that are concentration robust, i.e. for every positive equilbrium, the concentration of species s will be the same.
 
-    Note: This function currently only works for networks of deficiency one, and is not currently guaranteed to return *all* the concentration-robust species in the network. Any species returned by the function will be robust, but this may not include all of them. Use with caution. Support for higher deficiency networks and necessary conditions for robustness will be coming in the future.  
+    Note: This function currently only works for networks of deficiency one, and is not currently guaranteed to return *all* the concentration-robust species in the network. Any species returned by the function will be robust, but this may not include all of them. Use with caution. Support for higher deficiency networks and necessary conditions for robustness will be coming in the future.
 """
-
 function robustspecies(rn::ReactionSystem)
     complexes, D = reactioncomplexes(rn)
     nps = get_networkproperties(rn)
@@ -1091,20 +1397,20 @@ function robustspecies(rn::ReactionSystem)
         error("This algorithm currently only checks for robust species in networks with deficiency one.")
     end
 
-    # A species is concentration robust in a deficiency one network if there are two non-terminal complexes (i.e. complexes 
-    # belonging to a linkage class that is not terminal) that differ only in species s (i.e. their difference is some 
-    # multiple of s. (A + B, A) differ only in B. (A + 2B, B) differ in both A and B, since A + 2B - B = A + B). 
+    # A species is concentration robust in a deficiency one network if there are two non-terminal complexes (i.e. complexes
+    # belonging to a linkage class that is not terminal) that differ only in species s (i.e. their difference is some
+    # multiple of s. (A + B, A) differ only in B. (A + 2B, B) differ in both A and B, since A + 2B - B = A + B).
 
     if !nps.checkedrobust
         tslcs = terminallinkageclasses(rn)
         Z = complexstoichmat(rn)
 
-        # Find the complexes that do not belong to a terminal linkage class 
+        # Find the complexes that do not belong to a terminal linkage class
         nonterminal_complexes = deleteat!([1:length(complexes);], vcat(tslcs...))
-        robust_species = Int64[]
+        robust_species = Int[]
 
         for (c_s, c_p) in Combinatorics.combinations(nonterminal_complexes, 2)
-            # Check the difference of all the combinations of complexes. The support is the set of indices that are non-zero 
+            # Check the difference of all the combinations of complexes. The support is the set of indices that are non-zero
             suppcnt = 0
             supp = 0
             for i in 1:size(Z, 1)
@@ -1112,12 +1418,12 @@ function robustspecies(rn::ReactionSystem)
                 (suppcnt > 1) && break
             end
 
-            # If the support has length one, then they differ in only one species, and that species is concentration robust. 
+            # If the support has length one, then they differ in only one species, and that species is concentration robust.
             (suppcnt == 1) && (supp ∉ robust_species) && push!(robust_species, supp)
         end
         nps.checkedrobust = true
         nps.robustspecies = robust_species
     end
 
-    nps.robustspecies
+    return nps.robustspecies
 end
