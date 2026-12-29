@@ -1,110 +1,93 @@
 # [Surface Plasmon Resonance Model Example](@id surface_plasmon_resonance_model_Example)
-This tutorial shows how to programmatically construct a ['ReactionSystem'](@ref) corresponding to the chemistry underlying the [Surface Plasmon Resonance Model](https://en.wikipedia.org/wiki/Surface_plasmon_resonance) using [ModelingToolkit](http://docs.sciml.ai/ModelingToolkit/stable/)/[Catalyst](http://docs.sciml.ai/Catalyst/stable/). You can find a simpler constructruction of this model [here](https://docs.sciml.ai/Catalyst/stable/catalyst_applications/parameter_estimation/) in the example of parameter estimation. 
 
-Using the symbolic interface, we will create our states/species, define our reactions, and add a discrete event. This model is simulated and used to generate sample data points with added noise and then used to fit parameters in iterations. This event will correspond to the time at which the antibody stop binding to antigen and switch to dissociating. 
+In this [surface plasmon resonance](https://en.wikipedia.org/wiki/Surface_plasmon_resonance) example, we use the Catalyst DSL to model reversible binding between an antigen and an immobilised receptor. We then use simulated measurements to estimate the association rate constant $k_{\mathrm{on}}$, the dissociation rate constant $k_{\mathrm{off}}$, and the signal scale $s$. See [parameter fitting for ODEs](@ref optimization_parameter_fitting) for an introduction to the fitting workflow.
 
-We begin by importing some necessary packages. 
-```julia
-using ModelingToolkit, Catalyst
-using Optimization, OptimizatizationOptimJL
-using Plots
-```
-In this example, the concentration of antigen,`\beta` is varied to determine the constant of proportionality, `\alpha`, `k_{on}`(association rate constant), and `k_{off}` (dissociation rate constant) which characterized the binding interaction between the antigen and the immobilized receptor molecules on the sensor slide. We start by defining our reaction equations, parameters, variables, event, and states. 
-```julia
-osys = @reaction_network begin
-    @variables t 
-    @parameters k_on=100.0 k_off α
-    @species A(t)B(t)
-    
-    @discrete_events begin
-        t == switch_time => [k_on ~ 0.0] 
-    end
+The species $A$ and $B$ represent free and bound receptors, respectively. In each experiment, we hold the antigen concentration $\alpha$ constant during association. At `switch_time`, a discrete event sets $\alpha$ to zero to represent the washout. The solver stops at that time so it can apply the event before continuing through the dissociation phase.
 
-    α*k_on, A --> B
-    k_off, B --> A
+```@example spr_ex
+using Catalyst, OrdinaryDiffEq, OptimizationBase, OptimizationOptimJL, Plots, Random
+using SciMLBase: successful_retcode
+
+spr = @reaction_network begin
+    @parameters switch_time
+    @discretes α(t)
+    @tstops switch_time
+    @discrete_events (t == switch_time) => [α => 0.0]
+    (α * k_on, k_off), A <--> B
 end
 
 switch_time = 2.0
-
 tspan = (0.0, 4.0)
-alpha_list = [0.1, 0.2, 0.3, 0.4] #list of concentrations 
-```
-Iterating over values of `\alpha`, now we create a list of ODE solutions and set the initial conditions of our states and parameters. 
-```julia 
-results_list = []
-
+concentrations = [0.1, 0.2, 0.3, 0.4]
+sample_times = range(tspan[1], tspan[2]; length = 1001)
 u0 = [:A => 10.0, :B => 0.0]
-p_real = [k_on => 100.0, k_off => 10.0, α => 1.0]
-oprob = ODEProblem(osys, u0, tspan, p_real)
-sample_times = range(tspan[1]; stop = tspan[2], length = 1001) 
-
-for alpha in alpha_list
-    p_real = [k_on => 100.0, k_off => 10.0, α => alpha]
-    oprobr = remake(oprob, p=p_real)
-    sol_real = solve(oprobr, Tsit5(); tstops = sample_times)
-
-    push!(results_list, sol_real(sample_times))
-end
+prob = ODEProblem(
+    spr, u0, tspan,
+    [:k_on => 100.0, :k_off => 10.0, :α => first(concentrations), :switch_time => switch_time]
+)
+nothing # hide
 ```
-```@example ceq3
-default(; lw = 3, framestyle = :box, size = (800, 400))
-p = plot()
-plot(p, sample_times, results_list[1][2,:])
-plot!(p, sample_times, results_list[2][2,:])
-plot!(p, sample_times, results_list[3][2,:])
-plot!(p, sample_times, results_list[4][2,:])
 
-sample_vals = []
-for result in results_list
-    sample_val = Array(result)
-    sample_val .*= (1 .+ .1 * rand(Float64, size(sample_val)) .- .01)
-    push!(sample_vals, sample_val)
+We simulate the amount of bound receptor at each concentration and add multiplicative noise to generate synthetic measurements. The signal scale used to generate the measurements is $s = 1$.
+
+```@example spr_ex
+function bound_receptors(k_on, k_off, concentration, times)
+    experiment = remake(
+        prob; tspan = (first(times), last(times)),
+        p = [:k_on => k_on, :k_off => k_off, :α => concentration]
+    )
+    sol = solve(experiment, Tsit5(); saveat = times, reltol = 1.0e-8, abstol = 1.0e-10)
+    @assert successful_retcode(sol)
+    return sol(times; idxs = :B).u
 end
 
-for val in sample_vals
-    scatter!(p, sample_times, val[2,:]; color = [:blue :red], legend = nothing)
+rng = Xoshiro(42)
+traces = [bound_receptors(100.0, 10.0, α, sample_times) for α in concentrations]
+measurements = [trace .* (0.95 .+ 0.1 .* rand(rng, length(trace))) for trace in traces]
+
+plt = plot(; xlabel = "Time", ylabel = "Signal", legend = :topright)
+for (i, α) in enumerate(concentrations)
+    plot!(plt, sample_times, traces[i]; color = i, label = "α = $α")
+    scatter!(plt, sample_times, measurements[i]; color = i, label = false, markersize = 2)
 end
-plot(p)
+Catalyst.PNG(plot(plt; fmt = :png, dpi = 200)) # hide
 ```
-Next, we create a function to fit the parameters. Here we are using `NelderMead()`. In order to achieve a better fit, we are incorporating all of our solutions into the loss function. We will fit seperately the association and dissociation signals so for the first estimate, `tend < switch_time`. 
-```julia 
-function optimise_p(pinit, tend)
-    function loss(p, _)
-        newtimes = filter(<=(tend), sample_times)
-        solutions = []
-        for alpha in alpha_list
-            newprob = remake(oprob; tspan = (0.0, tend), p = [k_on => p[1],k_off => p[2],α => alpha])
-            sol = Array(solve(newprob, Tsit5(); saveat = newtimes, tstops = switch_time))
-            push!(solutions,sol[2,:])
-        end
-        loss = 0
-        for (idx, solution) in enumerate(solutions)
-            loss += sum(abs2, p[3]*solution .- sample_vals[idx][2, 1:size(sol,2)])
-        end
 
-        return loss
+We fit all concentrations at once by minimising the sum of squared differences between the measurements and the predicted signal $sB(t)$. BFGS uses forward-mode automatic differentiation to compute the gradient. We optimise the logarithms of the parameters so that the rates and signal scale stay positive.
+
+```@example spr_ex
+function fit_parameters(initial_guess, end_time)
+    last_sample = searchsortedlast(sample_times, end_time)
+    times = sample_times[1:last_sample]
+    function loss(log_parameters, _)
+        k_on, k_off, scale = exp.(log_parameters)
+        return sum(zip(concentrations, measurements)) do (α, measured)
+            signal = scale .* bound_receptors(k_on, k_off, α, times)
+            return sum(abs2, signal .- view(measured, 1:last_sample))
+        end
     end
 
-    optf = OptimizationFunction(loss)
-    
-    optprob = OptimizationProblem(optf, pinit)
-    sol = solve(optprob, Optim.NelderMead())
-
-    return sol.u
+    opt_function = OptimizationFunction(loss, AutoForwardDiff())
+    opt_problem = OptimizationProblem(opt_function, log.(initial_guess))
+    fit = solve(opt_problem, OptimizationOptimJL.BFGS())
+    @assert successful_retcode(fit)
+    return exp.(fit.u)
 end
 
-p_estimate = optimise_p([100.0, 10.0, 1.0], 1.5)
+association_fit = fit_parameters([70.0, 8.0, 0.8], switch_time)
+full_fit = fit_parameters(association_fit, last(tspan))
+(; k_on = full_fit[1], k_off = full_fit[2], scale = full_fit[3])
 ```
-Finally, we remake the solution using the estimate, fit the entire time span for some `alpha`, and plot the solution. 
-```julia
-alpha = 0.2
-newprob = remake(oprob; tspan = (0.0, 4.0), p = [k_on => p_estimate[1], k_off => p_estimate[2], α => alpha])
-newsol = solve(newprob, Tsit5(); tstops = switch_time)
 
-#plotting simulated sample date with new solution
-default(; lw = 3, framestyle = :box, size = (800, 400))
+The first fit uses the association measurements through the switch time. The second uses that estimate as its starting point and fits the full time series, including the dissociation measurements. We compare the resulting curves with the synthetic measurements for each concentration.
 
-scatter!(sample_times, sample_vals; color = [:darkblue :darkred], legend = nothing)
-
-plot!(newsol[2,:]; legend = nothing, color = [:blue :red], linestyle = :dash, tspan= (0.0, 4.0))
+```@example spr_ex
+k_on, k_off, scale = full_fit
+plt = plot(; xlabel = "Time", ylabel = "Signal", legend = :topright)
+for (i, α) in enumerate(concentrations)
+    signal = scale .* bound_receptors(k_on, k_off, α, sample_times)
+    scatter!(plt, sample_times, measurements[i]; color = i, label = false, markersize = 2)
+    plot!(plt, sample_times, signal; color = i, label = "α = $α", linestyle = :dash, linewidth = 2)
+end
+Catalyst.PNG(plot(plt; fmt = :png, dpi = 200)) # hide
 ```
