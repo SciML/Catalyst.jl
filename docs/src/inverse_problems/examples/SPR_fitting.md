@@ -11,7 +11,6 @@ using SciMLBase: successful_retcode
 spr = @reaction_network begin
     @parameters switch_time
     @discretes α(t)
-    @tstops switch_time
     @discrete_events (t == switch_time) => [α => 0.0]
     (α * k_on, k_off), A <--> B
 end
@@ -36,7 +35,10 @@ function bound_receptors(k_on, k_off, concentration, times)
         prob; tspan = (first(times), last(times)),
         p = [:k_on => k_on, :k_off => k_off, :α => concentration]
     )
-    sol = solve(experiment, Tsit5(); saveat = times, reltol = 1.0e-8, abstol = 1.0e-10)
+    sol = solve(
+        experiment, Tsit5(); saveat = times, tstops = [switch_time],
+        reltol = 1.0e-8, abstol = 1.0e-10
+    )
     @assert successful_retcode(sol)
     return sol(times; idxs = :B).u
 end
