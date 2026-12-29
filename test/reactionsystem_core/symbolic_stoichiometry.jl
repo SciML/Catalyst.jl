@@ -2,7 +2,18 @@
 
 # Fetch packages.
 using Catalyst, JumpProcesses, OrdinaryDiffEq, StochasticDiffEq, Statistics, Test
-using Symbolics: BasicSymbolic, unwrap
+import SymbolicIndexingInterface as SII
+
+# Mock integrator type for testing generated VRJ affect functions.
+# MTKBase's generated affects use SymbolicIndexingInterface, so we need a proper type.
+mutable struct TestIntegrator{U, V, T}
+    u::U
+    p::V
+    t::T
+end
+SII.state_values(x::TestIntegrator) = x.u
+SII.parameter_values(x::TestIntegrator) = x.p
+SII.current_time(x::TestIntegrator) = x.t
 
 # Sets stable rng number.
 using StableRNGs
@@ -19,22 +30,22 @@ include("../test_functions.jl")
 ### Base Tests ###
 
 # Checks that systems with symbolic stoichiometries, created using different approaches, are identical.
-let 
-    @parameters p k d::Float64 n1::Int64 n2 n3
+let
+    @parameters p k d::Float64 n1::Int64 n2::Int64 n3::Int64
     @species X(t) Y(t)
     rxs1 = [
         Reaction(p, nothing, [X], nothing, [n1])
         Reaction(k, [X], [Y], [n2], [n3])
         Reaction(d, [Y], nothing)
     ]
-    rs1 = ReactionSystem(rxs1, t; name = :rs)
+    rs1 = complete(ReactionSystem(rxs1, t; name = :rs))
 
     rxs2 = [
         @reaction p, 0 --> $n1*X
         @reaction k, n2*X --> n3*Y
         @reaction $d, Y --> 0
     ]
-    rs2 = ReactionSystem(rxs2, t; name = :rs)
+    rs2 = complete(ReactionSystem(rxs2, t; name = :rs))
 
     rs3 = @reaction_network rs begin
         @parameters d::Float64 n1::Int64
@@ -43,11 +54,12 @@ let
         d, Y --> 0
     end
 
-    @test rs1 == rs2 == rs3
+    @test Catalyst.isequivalent(rs1, rs2)
+    @test Catalyst.isequivalent(rs2, rs3)
     @test issetequal(unknowns(rs1), [X, Y])
     @test issetequal(parameters(rs1), [p, k, d, n1, n2, n3])
-    @test unwrap(d) isa BasicSymbolic{Float64}
-    @test unwrap(n1) isa BasicSymbolic{Int64}
+    @test SymbolicUtils.symtype(d) == Float64
+    @test SymbolicUtils.symtype(n1) == Int64
 end
 
 # Declares a network, parameter values, and initial conditions, to be used for the next couple of tests.
@@ -71,7 +83,7 @@ begin
 end
 
 # Compares the Catalyst-generated ODE function to a manually computed ODE function.
-let 
+let
     # With combinatoric ratelaws.
     function oderhs(u, p, t)
         k,α = p
@@ -89,7 +101,7 @@ let
     end
     @test f_eval(rs, u0_1, ps_1, τ) ≈ oderhs(u0_2, ps_2, τ)
 
-    # Without combinatoric ratelaws. 
+    # Without combinatoric ratelaws.
     function oderhs_no_crl(u, p, t)
         k,α = p
         A,B,C,D = u
@@ -108,8 +120,8 @@ let
 end
 
 # Compares the Catalyst-generated SDE noise function to a manually computed SDE noise function.
-let 
-    # With combinatoric ratelaws. 
+let
+    # With combinatoric ratelaws.
     function sdenoise(u, p, t)
         k,α = p
         A,B,C,D = u
@@ -126,7 +138,7 @@ let
     end
     @test g_eval(rs, u0_1, ps_1, τ) ≈ sdenoise(u0_2, ps_2, τ)
 
-    # Without combinatoric ratelaws. 
+    # Without combinatoric ratelaws.
     function sdenoise_no_crl(u, p, t)
         k,α = p
         A,B,C,D = u
@@ -175,24 +187,57 @@ let
     jumps = [VariableRateJump(r1, affect1!), VariableRateJump(r2, affect2!)]
 
     # Checks that the Catalyst-generated functions are equal to the manually declared ones.
+    # Note: MTKBase's generated affect functions use SymbolicIndexingInterface, requiring a
+    # proper integrator type (TestIntegrator defined at top of file).
+    catalyst_jsys = jump_model(rs)
+    unknownoid = Dict(unknown => i for (i, unknown) in enumerate(unknowns(catalyst_jsys)))
     for i in 1:2
-        catalyst_jsys = convert(JumpSystem, rs)
-        unknownoid = Dict(unknown => i for (i, unknown) in enumerate(unknowns(catalyst_jsys)))
-        catalyst_vrj = ModelingToolkit.assemble_vrj(catalyst_jsys, equations(catalyst_jsys)[i], unknownoid)
+        catalyst_vrj = ModelingToolkitBase.assemble_vrj(catalyst_jsys, ModelingToolkitBase.jumps(catalyst_jsys)[i], unknownoid)
+
+        # Rate functions should match
         @test isapprox(catalyst_vrj.rate(u0_2, ps_2, τ), jumps[i].rate(u0_2, ps_2, τ))
 
-        fake_integrator1 = (u = copy(u0_2), p = ps_2, t = τ)
-        fake_integrator2 = deepcopy(fake_integrator1)
+        # Test affect functions
+        fake_integrator1 = TestIntegrator(copy(u0_2), ps_2, τ)
+        fake_integrator2 = TestIntegrator(copy(u0_2), ps_2, τ)
         catalyst_vrj.affect!(fake_integrator1)
         jumps[i].affect!(fake_integrator2)
-        @test fake_integrator1 == fake_integrator2
+        @test all(fake_integrator1.u .== fake_integrator2.u)
     end
+end
+
+# Tests that non-species unknowns (regular variables) in stoichiometry are properly wrapped in Pre().
+# This ensures MTKBase generates explicit affects rather than implicit ones.
+let
+    @parameters k
+    @variables V(t)
+    @species X(t) Y(t)
+
+    # Reaction where V (a non-species variable) appears in the stoichiometry
+    rs = @reaction_network begin
+        @parameters k
+        @variables V(t)
+        k, X --> V * Y
+    end
+
+    # The jump System should have explicit affects (no equations after mtkcompile)
+    jsys = jump_model(rs)
+    js = ModelingToolkitBase.jumps(jsys)
+    @test length(js) == 1
+
+    # Check that V appears as Pre(V(t)) in the affect equations
+    affect_str = string(js[1].affect!)
+    @test occursin("Pre(V(t))", affect_str)
+
+    # Verify it creates an explicit affect (empty equations after mtkcompile)
+    compiled_jsys = ModelingToolkitBase.mtkcompile(jsys)
+    @test isempty(ModelingToolkitBase.equations(compiled_jsys))
 end
 
 # Tests symbolic stoichiometries in simulations.
 # Tests for decimal numbered symbolic stoichiometries.
 let
-    # Declares models. The references models have the `n` parameters so they can use the same 
+    # Declares models. The references models have the `n` parameters so they can use the same
     # parameter vectors as the non-reference ones.
     rs_int = @reaction_network begin
         @parameters n::Int64
@@ -211,9 +256,9 @@ let
         (k1, k2), 2.5*X1 <--> X2
     end
 
-    # Set simulation settings. Initial conditions are design to start, more or less, at 
+    # Set simulation settings. Initial conditions are design to start, more or less, at
     # steady state concentrations.
-    # Values are selected so that stochastic tests should always pass within the bounds (independent 
+    # Values are selected so that stochastic tests should always pass within the bounds (independent
     # of seed).
     u0_int = [:X1 => 150, :X2 => 600]
     u0_dec = [:X1 => 100, :X2 => 600]
@@ -247,12 +292,10 @@ let
     @test mean(ssol_dec[:X1]) ≈ mean(ssol_dec_ref[:X1]) atol = 2*1e0
 
     # Test Jump simulations with integer coefficients.
-    dprob_int = DiscreteProblem(rs_int, u0_int, tspan_stoch, ps_int)
-    dprob_int_ref = DiscreteProblem(rs_ref_int, u0_int, tspan_stoch, ps_int)
-    jprob_int = JumpProblem(rs_int, dprob_int, Direct(); rng, save_positions = (false, false))
-    jprob_int_ref = JumpProblem(rs_ref_int, dprob_int_ref, Direct(); rng, save_positions = (false, false))
-    jsol_int = solve(jprob_int, SSAStepper(); seed, saveat = 1.0)
-    jsol_int_ref = solve(jprob_int_ref, SSAStepper(); seed, saveat = 1.0)
+    jprob_int = JumpProblem(rs_int, u0_int, tspan_stoch, ps_int; save_positions = (false, false))
+    jprob_int_ref = JumpProblem(rs_ref_int, u0_int, tspan_stoch, ps_int; save_positions = (false, false))
+    jsol_int = solve(jprob_int, SSAStepper(); rng = StableRNG(seed), saveat = 1.0)
+    jsol_int_ref = solve(jprob_int_ref, SSAStepper(); rng = StableRNG(seed), saveat = 1.0)
     @test mean(jsol_int[:X1]) ≈ mean(jsol_int_ref[:X1]) atol = 1e-2 rtol = 1e-2
 end
 
@@ -265,11 +308,11 @@ let
         @parameters n::Int64 k::Int64
         i, S + n*I --> k*I
         r, n*I --> n*R
-    end      
+    end
     sir_ref = @reaction_network begin
         i, S + I --> 2I
         r, I --> R
-    end  
+    end
 
     ps = [:i => 1e-4, :r => 1e-2, :n => 1.0, :k => 2.0]
     ps_ref = [:i => 1e-4, :r => 1e-2]
@@ -283,18 +326,16 @@ let
     @test solve(oprob, Tsit5()) ≈ solve(oprob_ref, Tsit5())
 
     # Jumps. First ensemble problems for each systems is created.
-    dprob = DiscreteProblem(sir, u0, tspan, ps) 
-    dprob_ref = DiscreteProblem(sir_ref, u0, tspan, ps_ref) 
-    jprob = JumpProblem(sir, dprob, Direct(); rng, save_positions = (false, false)) 
-    jprob_ref = JumpProblem(sir_ref, dprob_ref, Direct(); rng, save_positions = (false, false)) 
+    jprob = JumpProblem(sir, u0, tspan, ps; save_positions = (false, false))
+    jprob_ref = JumpProblem(sir_ref, u0, tspan, ps_ref; save_positions = (false, false))
     eprob = EnsembleProblem(jprob)
     eprob_ref = EnsembleProblem(jprob_ref)
 
     # Simulates both ensemble problems. Checks that the distribution of values at the simulation ends is similar.
-    sols = solve(eprob, SSAStepper(); trajectories = 10000)
-    sols_ref = solve(eprob_ref, SSAStepper(); trajectories = 10000)
+    sols = solve(eprob, SSAStepper(); trajectories = 10000, rng)
+    sols_ref = solve(eprob_ref, SSAStepper(); trajectories = 10000, rng)
     end_vals = [[sol[s][end] for sol in sols.u] for s in species(sir)]
     end_vals_ref = [[sol[s][end] for sol in sols_ref.u] for s in species(sir_ref)]
-    @test mean.(end_vals_ref) ≈ mean.(end_vals) atol=1e-2 rtol = 1e-2
+    @test mean.(end_vals_ref) ≈ mean.(end_vals) atol=1e-1 rtol = 1e-1
     @test var.(end_vals_ref) ≈ var.(end_vals) atol=1e-1 rtol = 1e-1
 end

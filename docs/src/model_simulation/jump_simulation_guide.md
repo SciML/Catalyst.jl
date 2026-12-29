@@ -84,20 +84,19 @@ jump process models and their computational efficiency is given in [^1].
 
 ## [Basic simulation behavior](@id jump_simulation_guide_basic_behavior)
 
-A jump simulation is set up in three steps, which are also described in
+A jump simulation is set up in two steps, which are also described in
 [Performing jump simulations using stochastic chemical kinetics](@ref
 simulation_intro_jumps):
 
-1. Create a `DiscreteProblem` from the reaction network, the initial
-   conditions, the time span, and the parameter values (exactly as for ODE and
-   SDE simulations).
-2. Create a `JumpProblem` from the reaction network and the `DiscreteProblem`,
-   designating an *aggregator* as its third argument (e.g. `Direct()`,
-   `RSSA()`, or `RSSACR()`). The aggregator is responsible for calculating the
-   time of the next jump and which reaction occurs at that jump.
-3. Simulate the `JumpProblem` with `solve`, using `SSAStepper()` as the
-   simulation method. `SSAStepper` advances the simulation from jump to jump
-   using the designated aggregator, and supports systems whose reactions are
+1. Create a `JumpProblem` from the reaction network, the initial conditions,
+   the time span, and the parameter values (exactly as for ODE and SDE
+   simulations). An *aggregator* (e.g. `Direct()`, `RSSA()`, or `RSSACR()`) can
+   be designated through the `aggregator` argument. The aggregator is
+   responsible for calculating the time of the next jump and which reaction
+   occurs at that jump.
+2. Simulate the `JumpProblem` with `solve`. By default, `SSAStepper()` is used
+   as the simulation method. It advances the simulation from jump to jump using
+   the designated aggregator, and supports systems whose reactions are
    `MassActionJump`s and `ConstantRateJump`s. Systems containing
    `VariableRateJump`s instead require ODE/SDE timesteppers (see
    [Jump simulations where some rate depends on time](@ref
@@ -120,29 +119,27 @@ end
 u0 = [:X => 10]
 tspan = (0.0, 100.0)
 ps = [:p => 1000.0, :d => 100.0]
-
-dprob = DiscreteProblem(bd_model, u0, tspan, ps)
 nothing # hide
 ```
 Let us simulate it using the default options, and plot the results. Furthermore, we use [BenchmarkTools.jl's](https://github.com/JuliaCI/BenchmarkTools.jl) `@btime` macro to measure the time it takes to plot the output solution:
 ```@example jump_simulation_guide_1
 using BenchmarkTools
-jprob = JumpProblem(bd_model, dprob, Direct())
-sol = solve(jprob, SSAStepper())
-sol = solve(jprob, SSAStepper(); seed = 1234) # hide
+jprob = JumpProblem(bd_model, u0, tspan, ps; aggregator = Direct())
+sol = solve(jprob)
+sol = solve(jprob; seed = 1234) # hide
 @btime plot(sol)
 ```
 This simulation generates a very large number of jumps, with the solution saved and plotted at each time such a jump occurs. If the number of jumps is high enough, the memory limits may be exceeded (causing Julia to crash). Here, we do not reach this limit, however, the run time of the `plot(sol)` is affected by the number of points it must render (rendering too much in a single plot is another potential cause of crashed due to memory strain).
 
 Next, we provide the `save_positions = (false, false)` option to `JumpProblem`. This turns off the saving of the solution both before and after each jump.
 ```@example jump_simulation_guide_1
-jprob = JumpProblem(bd_model, dprob, Direct(); save_positions = (false, false))
+jprob = JumpProblem(bd_model, u0, tspan, ps; aggregator = Direct(), save_positions = (false, false))
 nothing # hide
 ```
 However, if we were to simulate our model now, the solution would only actually be saved at its initial and final times. To remedy this, we provide the `saveat = 1.0` argument to the `solve` command, ensuring that the solution to be saved at every `1.0`th time unit (that is, at `t` = `0.0`, `1.0`, `2.0`, ... `99.0`, `100.0`).
 ```@example jump_simulation_guide_1
-sol = solve(jprob, SSAStepper(); saveat = 1.0)
-sol = solve(jprob, SSAStepper(); saveat = 1.0, seed = 1234) # hide
+sol = solve(jprob; saveat = 1.0)
+sol = solve(jprob; saveat = 1.0, seed = 1234) # hide
 nothing # hide
 ```
 We can now plot the new solution:
@@ -196,10 +193,10 @@ input(t) = t > 5.0
 r = @reaction input(t), 0 --> X
 nothing # hide
 ```
-Here, the production of species $X$ is switched on at the time $t = 5.0$. This reaction (for which the rate depends on `t`) will generate a `VariableRateJump`, which is the least performant jump type in simulations. However, since the rate is piecewise constant, it can alternatively be implemented by setting it to a constant parameter $i$, and then using a [*discrete event*](@ref constraint_equations_events) to update it at the switching times. This will again generate an equivalent model, but with the reaction encoded as a `MassActionJump` (rather than a `VariableRateJump`). Generally such explicit time-discontinuities should be encoded via discrete callbacks instead of as `VariableRateJump`s if possible (as simulation methods for the latter typically assume the system's propensities evolve continuously in-between jumps).
+Here, the production of species $X$ is switched on at the time $t = 5.0$. This reaction (for which the rate depends on `t`) will generate a `VariableRateJump`, which is the least performant jump type in simulations. However, since the rate is piecewise constant, it can alternatively be implemented by setting it to a constant parameter $i$, and then using a [*discrete event*](@ref events) to update it at the switching times. This will again generate an equivalent model, but with the reaction encoded as a `MassActionJump` (rather than a `VariableRateJump`). Generally such explicit time-discontinuities should be encoded via discrete callbacks instead of as `VariableRateJump`s if possible (as simulation methods for the latter typically assume the system's propensities evolve continuously in-between jumps).
 
 ## [Jump solver selection](@id jump_simulation_guide_solver_selection)
-When creating a `JumpProblem`, a specific solver is designated using its third argument.
+When creating a `JumpProblem`, a specific solver (aggregator) is designated using its `aggregator` argument.
 ```@example jump_simulation_guide_2
 using Catalyst, JumpProcesses, Plots
 
@@ -210,8 +207,7 @@ u0 = [:X => 10]
 tspan = (0.0, 1000.0)
 ps = [:p => 1000.0, :d => 100.0]
 
-dprob = DiscreteProblem(bd_model, u0, tspan, ps)
-jprob = JumpProblem(bd_model, dprob, Direct())
+jprob = JumpProblem(bd_model, u0, tspan, ps; aggregator = Direct())
 nothing # hide
 ```
 Here (as throughout most of Catalyst's documentation) we have used the `Direct()` SSA solver (which corresponds to Gillespie's original direct method [^2][^3]). This method was originally published in 1976, and since then, many additional methods for simulating stochastic chemical kinetics models have been developed.
@@ -245,10 +241,9 @@ u0 = [:Pᵢ => 1, :Pₐ => 0, :M => 10000]
 tspan = (0.0, 500.0)
 p = [:kA => 0.05, :kI => .01, :p => 500.0, :d => 0.0005]
 
-dprob = DiscreteProblem(promoter, u0, tspan, p)
-jprob = JumpProblem(promoter, dprob, RSSA())
-sol = solve(jprob, SSAStepper())
-sol = solve(jprob, SSAStepper(); seed = 1234) # hide
+jprob = JumpProblem(promoter, u0, tspan, p; aggregator = RSSA())
+sol = solve(jprob)
+sol = solve(jprob; seed = 1234) # hide
 
 plt_1 = plot(sol; idxs=2)
 plt_2 = plot(sol; idxs=3)
@@ -256,7 +251,7 @@ plot(plt_1, plt_2, size=(1200, 400))
 ```
 We note that the copy numbers $Pₐ$ are highly stochastic. Meanwhile, $M$ exists in so large copy numbers that its trajectory can be considered approximately deterministic. For models like this one, jump simulations are required to capture the stochastic behaviour of the promoter. However, the large number of jumps generated by $M$ makes such simulations excessively expensive. Here, *hybrid simulations* can be used. Hybrid simulations employ different simulation strategies for their different components. In our example, the state of the promoter could be simulated using a jump simulation, while $M$ could be simulated using an ODE.
 
-Hybrid simulations for Catalyst models are currently not supported, though they are supported by the lower-level solvers in JumpProcesses and OrdinaryDiffEq. It is work in progress to interface Catalyst to such lower-level solvers, and to provide better optimised hybrid methods. If you require such simulations, please [raise an issue](https://github.com/SciML/Catalyst.jl/issues) and we can notify you of the current state of our implementation, or give suggestions on how one can directly interface with the lower-level hybrid solver interface.
+Catalyst supports such hybrid simulations by tagging individual reactions with the physical scale (e.g. `[ODE]` or `[Jump]`) at which they should be simulated, and then creating a `HybridProblem`. How to do so is described in [the hybrid simulations tutorial](@ref hybrid_simulations).
 
 ## [Simulation parallelisation](@id jump_simulation_guide_parallelisation)
 When multiple simulations are carried out, simulations can be improved by running these in parallel. We have [previously described](@ref ode_simulation_performance_parallelisation) how to do so for ODE simulation. Jump simulations can be parallelised in the same manner, with the exception that GPU parallelisation is currently not supported.

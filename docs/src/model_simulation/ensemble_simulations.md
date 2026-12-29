@@ -1,4 +1,44 @@
 # [Ensemble/Monte Carlo Simulations](@id ensemble_simulations)
+```@raw html
+<details><summary><strong>Environment setup and package installation</strong></summary>
+```
+The following code sets up an environment for running the code on this page.
+```julia
+using Pkg
+Pkg.activate(; temp = true) # Creates a temporary environment, which is deleted when the Julia session ends.
+Pkg.add("Catalyst")
+Pkg.add("OrdinaryDiffEq")
+Pkg.add("Plots")
+Pkg.add("StochasticDiffEq")
+```
+```@raw html
+</details>
+```
+```@raw html
+<details><summary><strong>Quick-start example</strong></summary>
+```
+The following code provides a brief example of how to run an ensemble simulation (here we perform multiple SDE simulations).
+```julia
+using Catalyst, StochasticDiffEq
+
+# First we create the normal problem we wish to run an ensemble simulation of.
+rn = @reaction_network begin
+    (p,d), 0 <--> X
+end
+u0 = [:X => 100.0]
+ps = [:p => 50.0, :d => 0.25]
+sprob = SDEProblem(rn, u0, 10.0, ps)
+
+# Next we create an `EnsembleProblem`. When simulate it the `trajectories` argument designate the number of simulations.
+eprob = EnsembleProblem(sprob)
+esol = solve(eprob, trajectories = 20)
+plot(esol) # By default, `plot` shows all trajectories.
+```
+```@raw html
+</details>
+```
+  \
+  
 In many contexts, a single model is re-simulated under similar conditions. Examples include:
 - Performing Monte Carlo simulations of a stochastic model to gain insight in its behaviour.
 - Scanning a model's behaviour for different parameter values and/or initial conditions.
@@ -39,10 +79,10 @@ Here, each simulation is displayed as an individual trajectory.
 !!! note
     While not used here, the [`la` plotting option](@ref simulation_plotting_options) (which modifies line transparency) can help improve the plot visual when a large number of (overlapping) lines are plotted.
 
-Various convenience functions are available for analysing and plotting ensemble simulations (a full list can be found [here]). Here, we use these to first create an `EnsembleSummary` (retrieving each simulation's value at time points `0.0, 1.0, 2.0, ... 1000.0`). Next, we use this as an input to the `plot` command, which automatically plots the mean $X$ activity across the ensemble, while also displaying the 5% and 95% quantiles as the shaded area:
+Various convenience functions are available for analysing and plotting ensemble simulations (a full list can be found [here](https://docs.sciml.ai/DiffEqDocs/dev/features/ensemble/#Analyzing-an-Ensemble-Experiment)). Here, we use these to first create an `EnsembleSummary` (retrieving each simulation's value at time points `0.0, 1.0, 2.0, ... 1000.0`). Next, we use this as an input to the `plot` command, which automatically plots the mean $X$ activity across the ensemble, while also displaying the 5% and 95% quantiles as the shaded area:
 ```@example ensemble
-e_sumary = EnsembleAnalysis.EnsembleSummary(sols, 0.0:1.0:1000.0)
-plot(e_sumary)
+e_summary = EnsembleAnalysis.EnsembleSummary(sols, 0.0:1.0:1000.0)
+plot(e_summary)
 ```
 
 ## [Ensemble simulations using varying simulation conditions](@id ensemble_simulations_varying_conditions)
@@ -56,13 +96,12 @@ nothing # hide
 ```
 Next, we wish to simulate the model for a range of initial conditions of $X$`. To do this we create a problem function, which takes the following arguments:
 - `prob`: The problem given to our `EnsembleProblem` (which is the problem that `prob_func` modifies in each iteration).
-- `i`: The number of this specific Monte Carlo iteration in the interval `1:trajectories`.
-- `repeat`: The iteration of the repeat of the simulation. Typically `1`, but potentially higher if [the simulation re-running option](https://docs.sciml.ai/DiffEqDocs/stable/features/ensemble/#Building-a-Problem) is used.
+- `ctx`: An `EnsembleContext` structure, carrying context of the individual run's context in the ensemble. Here, `ctx.sim_id` is the specific Monte Carlo run's iteration in the interval `1:trajectories`, while `ctx.repeat` is the iteration of the repeat of the simulation (typically `1`, but potentially higher if [the simulation re-running option](https://docs.sciml.ai/DiffEqDocs/stable/features/ensemble/#Building-a-Problem) is used).
 
 Here we will use the following problem function (utilising [remake](@ref simulation_structure_interfacing_problems_remake)), which will provide a uniform range of initial concentrations of $X$:
 ```@example ensemble
-function prob_func(prob, i, repeat)
-    remake(prob; u0 = [:X => i * 5.0])
+function prob_func(prob, ctx)
+    remake(prob; u0 = [:X => ctx.sim_id * 5.0])
 end
 nothing # hide
 ```

@@ -1,10 +1,1066 @@
 # Breaking updates and feature summaries across releases
 
-## Catalyst unreleased (master branch)
+## Unreleased (on master)
 
+- **COMPAT:** The HomotopyContinuation extension supports DynamicPolynomials 0.7.
+
+## 17.2
+
+- **FEATURE:** `ReactionSystem` now automatically scalarizes whole-array equations,
+  such as `D(V) ~ -V`, into one equation per element. Both sides of the equation
+  must have the same size.
+- **FEATURE:** Shorter ways to set reactions' physical scales in the DSL. A scale's name can be
+  given on its own as reaction metadata, e.g. `k, A --> B, [Jump]` for
+  `k, A --> B, [physical_scale = PhysicalScale.Jump]` (and `[ODE, description = "..."]` with
+  other metadata), and the new `@default_physical_scale` option (e.g.
+  `@default_physical_scale ODE`) sets the scale of the reactions that don't give one. Every
+  `PhysicalScale` value's name can be used this way.
+- **FEATURE, TECHNICALLY BREAKING:** Unit validation (`validate_units`, `unit_checks = true`)
+  now checks user-provided `ConstantRateJump`s and `VariableRateJump`s: rates must have units
+  of inverse time, and affect equations must be unit consistent. `MassActionJump`s are still
+  not checked. A system with `unit_checks = true` whose jumps have inconsistent units, which
+  used to be accepted, now errors; correct the jumps' units.
+- **BUGFIX:** `latexify` of a `ReactionSystem` (and so displaying a model, e.g. in a notebook),
+  `hc_steady_states`, and `Catalyst.expand_registered_functions` no longer clear the system's
+  cached network properties. This emptied results computed earlier by functions such as
+  `speciesmap`, `reactioncomplexes`, and `linkageclasses` (#1626).
+- **BUGFIX:** The system returned by `balance_system` no longer shares the input system's cached
+  network properties. If they had been computed for the input first, the balanced system
+  returned the input's (unbalanced) properties, e.g. its `netstoichmat`, and recomputing them
+  for the balanced system changed those of the input.
+
+## Catalyst 17.1
+
+- **BUGFIX, TECHNICALLY BREAKING:** The `ReactionSystem` constructor now errors when a
+  completed system (e.g. one created by `@reaction_network`) is given as a subsystem through
+  `systems`, as `compose` and `extend` already did. Such hierarchies were never supported: a
+  completed system doesn't namespace its symbols, so dot access into it gave wrong symbols
+  (e.g. `rs.sub.p` gave the un-namespaced `p` rather than `sub₊p`), although the model's
+  equations were right. Code that builds such a hierarchy, including files written for one by
+  `save_reactionsystem` in Catalyst 17.0.3 or earlier, now errors. Use the system from before
+  `complete` is called on it instead, e.g. one created with `@network_component` (in a saved
+  file, delete the subsystem's `complete(rs)` line; the error message says which one).
+
+## Catalyst 17.0.3
+
+- Array species and variables (e.g. from `@species X(t)[1:2]`) given to the explicit
+  `ReactionSystem(eqs, t, unknowns, ps)` constructor are now scalarized into their elements (each
+  array's in column-major order), as the DSL and the constructor inferring the unknowns from
+  reactions already did. The explicit constructor used to keep them as arrays, so
+  `netstoichmat`, `ODEProblem` and other functions failed for array species, and jumps and events
+  could read or change the wrong state entries whenever an array unknown came before the
+  unknowns they used (ModelingToolkitBase indexes the state by position in `unknowns` there,
+  SciML/ModelingToolkit.jl#5428). For example, an event changing a variable `W` declared after
+  an array variable `V` changed `V[2]` instead. `unknowns(rs)` now lists the elements, so the
+  positions of the unknowns after an array change; giving values for a whole array
+  (`X => [1.0, 2.0]`) and reading it (`sol[rs.X]`) work as before. Array elements given as
+  unknowns (e.g. `X[0]`) are kept as they are, and a repeated unknown is now listed once.
+- Equations for a whole array, such as `D(V) ~ -V` for an array variable `V`, are now rejected
+  when a `ReactionSystem` is created, as they aren't supported: write one equation per element
+  instead (e.g. with `Symbolics.scalarize(D(V) ~ -V)`). They used to bring the unscalarized
+  array into the unknowns, with the jump and event problems described above.
+- The elements of an array of boundary condition species, e.g. from
+  `@species Q(t)[1:2] [isbcspecies = true]`, are now boundary condition species (`isbc(Q[1])` is
+  `true`), as for arrays of constant species. They weren't, so for example a network declaring
+  such an array in the DSL got differential equations for its elements in addition to their
+  constraint equations.
+- `latexify(rs; form = :sde)` now displays the chemical Langevin equation, with a noise term
+  `νᵢⱼ √aⱼ d𝒲ⱼ` from each reaction `j` in the equation of each species `i` it changes (`𝒲ⱼ`,
+  written `\mathcal{W}_j`, independent Brownian motions, one per reaction). It used to
+  display only the drift, the same equations as `form = :ode`.
+- New `latexify(rs; form = :jump)` displays the jump process model of a network made of
+  reactions alone, through its random time change representation `Xᵢ(t) = Xᵢ(0) + ∑ⱼ νᵢⱼ
+  ℛⱼ(∫₀ᵗ aⱼ(s′) ds′)`, with `aⱼ` the propensity of reaction `j` and `ℛⱼ`, written
+  `\mathcal{R}_j`, independent unit-rate Poisson processes.
+- In every `latexify` form, the factors of a product now put the numeric coefficient first,
+  then parameters and the time variable, then species and other unknowns: `k X Y` rather than
+  `X Y k`, and `\frac{v X^{n}}{K^{n} + X^{n}}` rather than `\frac{X^{n} v}{K^{n} + X^{n}}`.
+  This also applies inside `sqrt`, `exp`, `log`, `abs` and the trigonometric and hyperbolic
+  functions, but not inside other function calls. Sums start with a positive term (`X - 1`
+  rather than `-1 + X`), and a factor that is a sum comes after the other factors with
+  unknowns (`X (X - 1)` rather than `(X - 1) X`).
+- In every `latexify` form, names of more than one letter, such as `kp`, `v0` or `X2`, are
+  now upright (`\mathrm{kp}`) and set off from the factors next to them by a thin space, so
+  that `kp X2` can't be read as a product of single letters. They used to be plain italic,
+  and species names were italic in some forms and upright in others. Single letters and
+  Greek letters stay italic, also with subscripts or superscripts (including those written
+  with unicode characters, such as `X₁`, `k₋` or `X²`).
+- In every `latexify` form, a call's arguments follow its name without a gap: `X(t)` rather
+  than `X (t)`.
+- `latexify` with the `:ode` form no longer drops the time argument of functions such as
+  `sin(t)`, nor shows a power of a species as `(X)^{n}`; only the unknowns lose their time
+  arguments, as in the `:reactions` form.
+- `latexify` with the `:reactions` and `:ode` forms no longer throws an `UndefVarError` after
+  `copy_to_clipboard(true)`.
+
+## Catalyst 17.0.2
+
+- `tstops` (the `ReactionSystem` keyword argument and the `@tstops` DSL option) now accept
+  arrays of time points, which previously threw a `MethodError`. As in ModelingToolkitBase, a
+  scalar is a period (the integrator stops at `t0 + period`, `t0 + 2period`, ...), while an
+  array gives the time points themselves. Both can be numbers or expressions of parameters,
+  and the DSL infers undeclared symbols in an array as parameters.
+  ```julia
+  rn = @reaction_network begin
+      @tstops begin
+          0.5          # every 0.5 time units
+          [t1, 2.0]    # at t1 and at 2.0
+      end
+      d, X --> 0
+  end
+  ```
+
+## Catalyst 17.0.1
+
+- `Reaction` now throws a `MethodError` when given an unsupported keyword argument.
+  Previously such keywords were silently ignored, so a misspelling like `use_only_rate =
+  true` (instead of `only_use_rate = true`) gave a mass-action reaction with no warning.
+
+## Catalyst 17.0
+
+#### BREAKING: Updated to JumpProcesses 10
+
+Catalyst now requires JumpProcesses 10, and a ModelingToolkitBase release that supports it.
+The changes most relevant to Catalyst users are summarized below; see the [JumpProcesses
+HISTORY.md](https://github.com/SciML/JumpProcesses.jl/blob/master/HISTORY.md) for the
+complete list.
+
+- **The random number generator is now passed to `solve`, not to `JumpProblem`.** Passing
+  `rng` to `JumpProblem`, or to a `HybridProblem` with jumps, now throws an `ArgumentError`.
+
+  **Before:**
+  ```julia
+  jprob = JumpProblem(rn, u0, tspan, ps; rng = StableRNG(1234))
+  sol = solve(jprob, SSAStepper())
+  ```
+
+  **After:**
+  ```julia
+  jprob = JumpProblem(rn, u0, tspan, ps)
+  sol = solve(jprob, SSAStepper(); rng = StableRNG(1234))
+  ```
+  `solve` and `init` also accept a `seed`. If neither is given, Julia's default random
+  number generator is used.
+- **Jumps draw their random numbers from the generator passed to `solve`.** Creating a new
+  generator with the same seed for every `solve`, e.g. `solve(jprob, SSAStepper(); rng =
+  StableRNG(1))` inside a loop, therefore gives the same trajectory every time. To draw
+  independent but reproducible samples, create one generator and pass it to every `solve`.
+- **A `JumpProblem` supports one solve at a time.** Each solve reuses, rather than copies,
+  the problem's internal jump state, and problems created with `remake` share the
+  original's jump state. Solving a problem repeatedly in serial is safe. For parallel
+  simulations use an `EnsembleProblem`, which copies the problem as needed, or give each
+  thread or task its own `deepcopy` of the problem. See the JumpProcesses [ensembles and
+  problem reuse
+  tutorial](https://docs.sciml.ai/JumpProcesses/stable/tutorials/ensembles_and_problem_reuse/)
+  for details.
+- **Mass-action rate constants are recomputed from the current parameter values** at
+  every `solve`/`init`, and whenever `reset_aggregated_jumps!(integrator)` is called. Changes
+  made with `remake`, by setting parameters on the problem (e.g. `jprob.ps[:k] = 2.0`), or
+  by Catalyst events, therefore take effect without further action. Callbacks written
+  directly with DiffEqCallbacks or SciMLBase that change parameters must still call
+  `reset_aggregated_jumps!(integrator)`, whose `update_jump_params` keyword has been
+  removed. For Catalyst-generated problems, `jprob.massaction_jump.scaled_rates` no longer
+  holds the rate constants.
+
+## Catalyst 16.5
+
+- `plot_network` now supports networks with constant species (previously it errored).
+  Constant species are drawn as grey nodes. A constant species that is a substrate, or that
+  appears in a rate expression, is connected to the reaction by a red arrow (like other
+  species that the rate depends on but that are not consumed), and a constant product by a
+  grey arrow (as it does not affect the dynamics).
+- Reactions in which every substrate and product is a constant species (e.g. `k, X --> 0`
+  with `X` a constant species) now throw an `ArgumentError` on construction. Such reactions
+  are equivalent to `∅ --> ∅`. Previously they were ignored by ODE and SDE models, but caused
+  errors when creating jump models or calling `plot_complexes`, and gave an incorrect complex
+  incidence matrix.
+
+## Catalyst 16.1
+
+- Added `use_jump_ratelaws` keyword argument to `ode_model`, `sde_model`, `hybrid_model`,
+  `ODEProblem`, `SDEProblem`, and `HybridProblem`. When set to `true`, both drift and
+  diffusion terms use the jump/stochastic rate law (binomial propensities) instead of the
+  ODE rate law (power-based). This gives the mathematically correct CLE derived from the CME
+  when species populations are integers. Defaults to `false` for backward compatibility.
+
+## Catalyst 16.0
+
+Catalyst 16 is a major release that transitions from ModelingToolkit (MT) v9 to
+ModelingToolkitBase (the base for ModelingToolkit v11); introduces unified
+hybrid model support for mixed ODE/SDE/Jump systems; supports user-provided
+coupled ODEs, SDEs, jump processes, and jump-diffusions; and modernizes the
+conversion and problem-creation API.
+
+Please also see the [ModelingToolkit
+NEWS.md](https://github.com/SciML/ModelingToolkit.jl/blob/master/NEWS.md) for
+all the changes that have occurred in ModelingToolkit as part of v10 and v11,
+and which are now relevant for Catalyst users.
+
+
+#### BREAKING: ModelingToolkitBase replaces ModelingToolkit
+
+- **Catalyst now depends on and re-exports `ModelingToolkitBase` instead of
+  `ModelingToolkit`.** This ensures Catalyst remains fully MIT-licensed after
+  the library split that occurred in ModelingToolkit v11. ModelingToolkitBase
+  provides the core symbolic system infrastructure (types, accessors, problem
+  construction) that Catalyst needs. With this update, Catalyst moves from
+  ModelingToolkit v9 to ModelingToolkitBase 1.12+ (part of ModelingToolkit v11).
+  
+  Most commonly used functions (`unknowns`, `parameters`, `equations`,
+  `@mtkcompile`, etc.) are available through ModelingToolkitBase. However, if
+  you relied on `structural_simplify`, now part of `mtkcompile`, for
+  reducing models with algebraic equations, you may need to explicitly load
+  ModelingToolkit to obtain equivalent levels of model reduction and optimization:
+  ```julia
+  using Catalyst
+  using ModelingToolkit  # only if you need MTK-specific features not in MTKBase
+  ```
+  The version of `mtkcompile` in ModelingToolkitBase is less feature filled than
+  in ModelingToolkit, but please be aware that the latter version now loads
+  AGPL-licensed libraries that may impose additional restrictions on your code.
+
+#### BREAKING: Conversion functions renamed
+
+- **`convert(ODESystem, rs)` is replaced by `ode_model(rs)`.**
+- **`convert(SDESystem, rs)` is replaced by `sde_model(rs)`.**
+- **`convert(JumpSystem, rs)` is replaced by `jump_model(rs)`.**
+- **`convert(NonlinearSystem, rs)` is replaced by `ss_ode_model(rs)`.**
+
+  The old `Base.convert` methods have been removed since ModelingToolkit now has
+  one, unified, system type, `System`. The new functions accept the same keyword
+  arguments as before.
+
+  **Before:**
+  ```julia
+  osys = convert(ODESystem, rn; remove_conserved = true)
+  ```
+
+  **After:**
+  ```julia
+  osys = ode_model(rn; remove_conserved = true)
+  ```
+
+  Problem constructors (`ODEProblem`, `SDEProblem`, `NonlinearProblem`, etc.)
+  still accept a `ReactionSystem` directly and continue to work as before.
+
+#### BREAKING: Jump API changes
+
+- **`JumpInputs` has been removed.** Use `JumpProblem(rs, u0, tspan, p; ...)`
+  directly instead.
+
+- **`DiscreteProblem(rs::ReactionSystem, ...)` has been removed.** Use
+  `JumpProblem(rs, u0, tspan, p; ...)` directly instead. `DiscreteProblem` is
+  also no longer exported by Catalyst.
+
+  **Before (old API):**
+  ```julia
+  jinputs = JumpInputs(rs, u0, tspan, p)
+  jprob = JumpProblem(jinputs)
+  ```
+
+  **After (new API):**
+  ```julia
+  jprob = JumpProblem(rs, u0, tspan, p)
+  ```
+
+  For advanced usage where you need to reuse a converted system or customize the
+  JumpSystem, use `jump_model(rs; ...)` to get the System, then call
+  `JumpProblem(sys, op, tspan; ...)` from ModelingToolkitBase.
+
+- **`JumpProblem(rs, ...)` now produces pure jump systems only** (symmetric with
+  `ODEProblem` and `SDEProblem`). For hybrid ODE+Jump or SDE+Jump systems, use
+  the new `HybridProblem` instead.
+
+- **`jump_model` no longer respects ODE/SDE metadata** — it forces all reactions
+  to Jump scale, only preserving `VariableRateJump` metadata if explicitly set.
+  Use `hybrid_model` or `HybridProblem` for mixed-scale systems.
+
+#### BREAKING: `defaults` replaced by `initial_conditions`
+
+- **The `defaults` field and keyword argument have been renamed to
+  `initial_conditions`** throughout Catalyst, following the same change in
+  ModelingToolkitBase. This affects:
+  - The `ReactionSystem` struct field (`defaults` → `initial_conditions`)
+  - The keyword argument in conversion functions (`ode_model`, `sde_model`,
+    `jump_model`, `ss_ode_model`, `hybrid_model`)
+  - The accessor function (`MT.defaults(rs)` → `MT.initial_conditions(rs)`)
+
+- **`setdefaults!` has been removed.** Use default values in `@species` and
+  `@parameters` declarations, or pass `initial_conditions` to the
+  `ReactionSystem` constructor:
+  ```julia
+  # Setting initial conditions via the constructor
+  rn = @reaction_network begin
+      @species A(t) = 1.0
+      @parameters k = 0.5
+      k, A --> B
+  end
+
+  # Or via the keyword argument
+  @named rn = ReactionSystem(rxs, t; initial_conditions = [A => 1.0, k => 0.5])
+  ```
+
+- **`default_u0` and `default_p` keyword arguments have been removed** from
+  conversion functions. Use `initial_conditions` instead:
+  ```julia
+  # Before:
+  osys = convert(ODESystem, rn; default_u0 = [A => 1.0], default_p = [k => 0.5])
+
+  # After:
+  osys = ode_model(rn; initial_conditions = Dict(A => 1.0, k => 0.5))
+  ```
+
+#### BREAKING: ReactionSystem composition restricted to ReactionSystems only
+
+- **`compose`, `extend`, and `flatten` now only accept `ReactionSystem`
+  subsystems.** Composing a `ReactionSystem` with a generic `MT.System` is no
+  longer supported.
+
+  **Migration:** Convert your `System` to a `ReactionSystem` with
+  algebraic/ODE equations:
+  ```julia
+  # Before (no longer works):
+  @named constraints = System([x ~ a], t)
+  extended = extend(constraints, rn)
+
+  # After:
+  @named constraints = ReactionSystem([x ~ a], t)
+  extended = extend(constraints, rn)
+  ```
+
+#### BREAKING and Bug fixes: Units handling rewritten with new API supporting non-SI units
+
+- New `validate_units`/`assert_valid_units` functions defined on `Reaction`s and
+  `ReactionSystem`s for checking units. For `Reaction`s, consistency of terms
+  within the rate expression are checked (i.e. if the rate is a sum of terms),
+  and consistency of substrate and product species units are checked. All other
+  checks are handled by the `ReactionSystem`.
+- **`validate_units` now correctly handles non-SI units (M, μM) in rate
+  expressions.** Previously, unit validation could produce spurious failures
+  with non-SI units due to floating-point precision loss during unit
+  expansion. Note that units should be specified using **symbolic units**
+  (`us"..."`) rather than concrete units (`u"..."`), as symbolic units use
+  exact arithmetic and avoid precision issues. For example, you can now use
+  μM concentrations:
+  ```julia
+  using DynamicQuantities
+  @independent_variables t [unit=us"s"]
+  @species X(t) [unit=us"μM"]
+  @parameters k [unit=us"μM/s"]
+  ```
+
+- **`validate_units(rs::ReactionSystem)` no longer multiplies substrate units into
+  the rate for `only_use_rate=true` reactions.** Previously, custom rate laws
+  (e.g., Michaelis-Menten rates passed via the `=>` arrow) would fail
+  validation because substrate units were erroneously included.
+
+- **`validate_units(rs::ReactionSystem)` now also validates non-reaction
+  equations** (including those involving brownian and poissonian noise terms),
+  checking that left- and right-hand side units match. **Note**, currently
+  events and user-provided `jumps` are not unit checked.
+
+- **Unit checks now validate comparison/conditional expressions and exponent units**
+  in equations and rates. Comparisons are treated as unitless predicates with
+  operand compatibility checks, `ifelse` branches must agree in units, and
+  exponents are required to be unitless.
+
+- **Catalyst now provides explicit unit validation APIs** `validate_units`
+  (non-throwing) and `assert_valid_units` (throwing), rather than overloading
+  `ModelingToolkitBase.validate`. These APIs and their report/error types are
+  public APIs, but are no longer exported; call them as
+  `Catalyst.validate_units(...)`, `Catalyst.assert_valid_units(...)`, etc. (on
+  Julia 1.11+, this is marked via `public`).
+
+- **New DSL option: `@unit_checks true|false`.** This controls constructor-time
+  unit validation for `@reaction_network` and `@network_component` generated
+  systems, matching the `unit_checks` keyword in programmatic
+  `ReactionSystem(...)` and `Reaction(...)` construction (`false` by default).
+- **In all interfaces unit checking is opt-in:** users with units should pass
+  `unit_checks = true` to `ReactionSystem` and `Reaction` constructors, or use
+  the `@unit_checks true` option within the DSL to enable validation at
+  construction time.
+- **Note** that `ReactionSystem`s assume `Reaction`s have already performed
+  their associated checks, so for full unit checking pass `unit_checks = true` to
+  both (or use the DSL `@unit_checks true` option).
+
+#### BREAKING: `==` removed for `ReactionSystem`
+
+- **`==` no longer performs structural comparison on `ReactionSystem`s.** It now
+  falls back to object identity (`===`), consistent with ModelingToolkitBase's
+  `System`.
+
+#### BREAKING: `structural_simplify` renamed `mtkcompile`
+
+- All instances of `structural_simplify` (whenever as arguments to `ODEProblem` or as a separate 
+function) have been replaced with `mtkcompile`, which serves an identical purpose (with exceptions 
+of the move from ModelingToolkit to ModelingToolkitBase, as described previously).
+
+#### BREAKING: Several functions no longer exported
+The following are now considered internal, no longer exported, and could be
+removed at any time:
+- **`isequivalent`**.
+- **`symmap_to_varmap`**
+
+#### BREAKING: Update spatial modelling conventions
+Previously, Catalyst supported so-called `LatticeReactionSystem` spatial models. These have been renamed `DiscreteSpaceReactionSystem`s. Several corresponding name changes are also affected by this. E.g.
+- `Catalyst.has_cartesian_lattice` is now `Catalyst.has_cartesian_dspace`.
+- `Catalyst.lat_getp` is not `Catalyst.spat_getp`.
+- `Catalyst.lattice_animation` is now `Catalyst.dspace_animation`.
+
+Furthermore, instead of creating spatial `JumpProblem`s through spatial `DiscreteProblem`s:
+```julia
+dprob = DiscreteProblem(lrs, u0, tspan, ps)
+jprob = JumpProblem(lrs, dprob, NSM())
+```
+these are now created directly:
+```julia
+dprob = DiscreteProblem(lrs, u0, tspan, ps)
+jprob = JumpProblem(lrs, u0, tspan, ps)
+```
+An aggregator can be designated through the `aggregator` key word argument (with `NSM()` being the default).
+
+
+#### New: `hybrid_model` unified conversion function
+
+- **New `hybrid_model(rs::ReactionSystem; ...)` function** that converts a
+  `ReactionSystem` to a unified `ModelingToolkitBase.System` containing ODE
+  equations, Brownian noise terms (SDE), and/or jump processes, based on each
+  reaction's `PhysicalScale` metadata.
+
+  The existing `ode_model`, `sde_model`, and `jump_model` are now thin wrappers
+  around `hybrid_model`. This enables true hybrid models mixing ODE, SDE, and
+  Jump reactions in a single system.
+
+  ```julia
+  # Tag reactions with different physical scales
+  rn = @reaction_network begin
+      k1, S --> P, [physical_scale = PhysicalScale.ODE]
+      k2, P --> S, [physical_scale = PhysicalScale.SDE]
+      k3, S --> 0, [physical_scale = PhysicalScale.Jump]
+  end
+  sys = hybrid_model(rn)
+  ```
+
+  When building reactions programmatically, set the scale via the `metadata`
+  keyword:
+  ```julia
+  @species S(t) P(t)
+  @parameters k1 k2
+  rx1 = Reaction(k1, [S], [P]; metadata = [:physical_scale => PhysicalScale.ODE])
+  rx2 = Reaction(k2, [P], [S]; metadata = [:physical_scale => PhysicalScale.Jump])
+  ```
+
+  Users can also override scales via keyword arguments:
+  ```julia
+  sys = hybrid_model(rn; default_scale = PhysicalScale.ODE)
+  ```
+
+#### New: `HybridProblem` with scale-dependent return types
+
+- **New `HybridProblem(rs, u0, tspan, p; ...)` function** creates problems for
+  systems with per-reaction scale control. Uses `hybrid_model` internally and
+  respects per-reaction `PhysicalScale` metadata.
+
+  **The return type depends on which reaction scales are present:**
+  - Pure ODE (only ODE-scale reactions) → `ODEProblem`
+  - Pure SDE or ODE+SDE (no jumps) → `SDEProblem`
+  - Any jumps present (ODE+Jump, SDE+Jump, ODE+SDE+Jump) → `JumpProblem`
+
+  For SDE+Jump combinations, the returned `JumpProblem` wraps an `SDEProblem`
+  internally, allowing simulation of hybrid systems with both diffusive noise
+  and discrete jumps. For ODE+Jump combinations it wraps an `ODEProblem`.
+
+  ```julia
+  rn = @reaction_network begin
+      k1, S --> P
+      k2, P --> S
+  end
+
+  # Pure ODE via HybridProblem
+  prob_ode = HybridProblem(rn, [:S => 100.0, :P => 0.0], (0.0, 10.0),
+      [:k1 => 1.0, :k2 => 0.5]; default_scale = PhysicalScale.ODE)
+  prob_ode isa ODEProblem  # true
+
+  # Hybrid ODE+Jump
+  rn2 = @reaction_network begin
+      k1, S --> P, [physical_scale = PhysicalScale.ODE]
+      k2, P --> S, [physical_scale = PhysicalScale.Jump]
+  end
+  prob = HybridProblem(rn2, [:S => 100.0, :P => 0.0], (0.0, 10.0),
+      [:k1 => 1.0, :k2 => 0.5])
+  prob isa JumpProblem  # true
+  sol = solve(prob, Tsit5())
+
+  # Hybrid SDE+Jump (requires SDE solver)
+  rn3 = @reaction_network begin
+      k1, S --> P, [physical_scale = PhysicalScale.SDE]
+      k2, P --> S, [physical_scale = PhysicalScale.Jump]
+  end
+  prob = HybridProblem(rn3, [:S => 100.0, :P => 0.0], (0.0, 10.0),
+      [:k1 => 1.0, :k2 => 0.5])
+  prob isa JumpProblem  # true
+  prob.prob isa SDEProblem  # true - underlying problem is SDE
+  sol = solve(prob, SRIW1())  # use SDE solver from StochasticDiffEq
+  ```
+
+#### BREAKING: New syntax for events in DSL.
+
+The affect part of events in the DSL (and only in the DSL) now uses `=>` instead
+of `~`. I.e.
+```julia
+@reaction_network begin
+    @discrete_events begin
+        [1.0] => [X => X + 10]
+        [X ~ 1.0] => [X => X + 1]
+    end
+    (p,d), 0 <--> X
+end
+```
+instead of 
+```julia
+@reaction_network begin
+    @discrete_events begin
+        [1.0] => [X ~ X + 10]
+        [X ~ 1.0] => [X ~=>~ X + 1]
+    end
+    (p,d), 0 <--> X
+end
+```
+This is to align with a future expected ModelingToolkit update creating
+so-called "Assignment affects". Other aspects of events within the DSL remain
+unchanged (see next section regarding more general event updates).
+
+#### New: MTK v11 event and callback features
+
+Catalyst now supports several ModelingToolkit v11 features for events and
+callbacks. See the
+[ModelingToolkit documentation](https://docs.sciml.ai/ModelingToolkit/stable/)
+for full details on these features.
+
+- **`Pre(x)` for pre-event values.** Event affects that reference the
+  current value of a variable or parameter must now use `Pre(x)` to access
+  the value before the event fires. In the DSL (`@continuous_events`,
+  `@discrete_events`), `Pre` is **automatically wrapped** — no user action
+  needed. When constructing callbacks programmatically via
+  `SymbolicContinuousCallback` or `SymbolicDiscreteCallback`, you must
+  explicitly write `Pre(x)`:
+  ```julia
+  # DSL (auto-wrapped, works as before):
+  rn = @reaction_network begin
+      @discrete_events 2.0 => [p => p + 0.1]   # becomes p ~ Pre(p + 0.1)
+      (p, d), 0 <--> X
+  end
+
+  # Programmatic (explicit Pre required):
+  continuous_events = [X ~ 1.0] => [X ~ Pre(X) - 0.5]
+  ```
+
+- **`@discretes` for event-modified parameters.** Parameters that are changed by
+  events must now be declared as discrete variables using `@discretes` in the
+  DSL (or `@discretes` from ModelingToolkitBase programmatically). In the DSL,
+  parameters that appear on the LHS of event affects are **automatically
+  inferred as discretes** — no explicit `@discretes` declaration is needed
+  unless you want to set default values. Note that discretes should be created
+  as time-dependent parameters. When constructing callbacks programmatically,
+  you must pass the `discrete_parameters` keyword:
+  ```julia
+  # DSL (p auto-inferred as discrete):
+  rn = @reaction_network begin
+      @discrete_events 12 => [p => (p + 1) % 2]
+      (p, d), 0 <--> X
+  end
+
+  # Programmatic (must declare and pass discrete_parameters):
+  @discretes p(t) = 1.0
+  discrete_events = SymbolicDiscreteCallback(
+      12 => [p ~ Pre(p + 1) % 2];
+      discrete_parameters = [p]
+  )
+  ```
+
+- **`@discretes` DSL option.** A new `@discretes` option can be used in
+  `@reaction_network` and `@network_component` to explicitly declare discrete
+  variables with default values:
+  ```julia
+  rn = @reaction_network begin
+      @discretes α(t)=5.0 β(t)=1.0
+      @species V(t) = 0.0
+      @continuous_events [V ~ 2.5] => [α => 0, β => 0]
+      α, 0 --> V
+      β, V --> 0
+  end
+  ```
+
+#### New: `brownians`, `poissonians`, and `jumps` fields in ReactionSystem
+
+- **`ReactionSystem` now has `brownians`, `poissonians`, and `jumps` fields** to
+  support non-reaction differential equations containing Brownian motions and/or
+  unit Poisson counting process-based jumps, and to also support explicitly
+  passed coupled jumps (i.e. symbolic `VariableRateJump`s, `ConstantRateJump`s,
+  or `MassActionJump`s). This mirrors the capability in ModelingToolkitBase's
+  `System` struct and enables modeling hybrid stochastic systems where reactions
+  couple with other equation types (ODEs, SDEs, PDMPs, jump-diffusions, etc). 
+
+  ```julia
+  using Catalyst
+  t = default_t()
+  D = default_time_deriv()
+  @brownians B
+  @variables V(t)
+  @species S(t) P(t)
+  @parameters k λ
+
+  # brownians is the 5th positional argument, jumps is a keyword arg
+  @named sys = ReactionSystem([Reaction(k, [S], [P]), D(V) ~ -V + B],
+      t, [V, S, P], [k, λ], [B])
+  ```
+
+  The two-argument constructor auto-discovers brownians and poissonians from
+  equations:
+  ```julia
+  @brownians B
+  @variables V(t)
+  @parameters λ
+  @named sys = ReactionSystem([D(V) ~ λ*V + B], t)
+  ```
+
+- **User-provided brownians/jumps are merged** with reaction-generated ones at
+  conversion time in `hybrid_model`, `sde_model`, and `HybridProblem`.
+
+- **Conversion functions enforce scale constraints:**
+  - `ode_model`: Errors if brownians OR jumps are present (pure ODE only)
+  - `sde_model`: Errors if jumps are present (ODE + SDE constraints allowed)
+  - `jump_model`: Errors if brownians OR non-reaction equations are present
+  - Use `hybrid_model` for mixed systems
+
+#### New: `@brownians` and `@poissonians` DSL options
+
+- **A new `@brownians` option** can be used within the `@reaction_network` and
+  `@network_component` macros to declare Brownian variables:
+
+  ```julia
+  rn = @reaction_network begin
+      @species S(t) P(t)
+      @parameters k
+      @brownians B W
+      k, S --> P
+  end
+  ```
+
+  Brownian variables declared via `@brownians` are automatically included in
+  the `ReactionSystem`'s `brownians` field.
+
+- **A new `@poissonians` option** can be used in `@reaction_network` and
+  `@network_component` to declare Poissonian variables — symbolic Poisson
+  counting processes with associated rates. Poissonians represent discrete
+  jump noise and are the jump-process analogue of Brownians:
+  ```julia
+  rn = @reaction_network begin
+      @parameters λ k d
+      @variables X(t)
+      @poissonians dN(λ)
+      @equations D(X) ~ dN
+      (k, d), 0 <--> S
+  end
+  ```
+  Here `dN(λ)` represents a Poisson counting process with rate/intensity `λ`.
+
+  Multiple poissonians and begin/end block syntax are supported:
+  ```julia
+  rn = @reaction_network begin
+      @parameters λ₁ λ₂
+      @poissonians begin
+          dN₁(λ₁)
+          dN₂(λ₂)
+      end
+      @equations begin
+          D(V) ~ dN₁
+          D(W) ~ dN₂
+      end
+      (p, d), 0 <--> X
+  end
+  ```
+
+  Symbols appearing in poissonian rates must be pre-declared (via
+  `@parameters`, `@species`, etc.) or interpolated — they are not
+  auto-inferred from the rate expression.
+
+- **Poissonians are handled through composition** (`flatten`, `extend`,
+  `compose`) with union semantics and through equivalence checking
+  (`isequivalent`), following the same patterns as brownians.
+
+- **`HybridProblem` automatically converts poissonians** to `ConstantRateJump`
+  (when the rate depends only on parameters) or `VariableRateJump` (when the
+  rate depends on state variables) via `mtkcompile`:
+  ```julia
+  using Catalyst, JumpProcesses
+  t = default_t()
+  D = default_time_deriv()
+  @parameters λ k d
+  @species S(t)
+  @variables X(t)
+  @poissonians dN(λ)
+
+  @named rn = ReactionSystem([Reaction(k, nothing, [S]), Reaction(d, [S], nothing), 
+      D(X) ~ dN], t, [S, X], [λ, k, d]; poissonians = [dN])
+  rn = complete(rn)
+
+  # Simple Poisson counter: X increases by 1 at rate λ
+  prob = HybridProblem(rn, [:S => 10.0, :X => 0.0], (0.0, 10.0),
+      [:λ => 5.0, :k => 1.0, :d => 0.1])
+  sol = solve(prob, Tsit5())
+
+  # Jump-diffusion: combine Brownian noise and Poisson jumps
+  @brownians dW
+  @poissonians dN(λ)
+  @parameters σ
+  @named jd = ReactionSystem([D(X) ~ σ * dW + dN], t, [X], [λ, σ], [dW]; 
+      poissonians = [dN])
+  jd = complete(jd)
+  prob = HybridProblem(jd, [:X => 0.0], (0.0, 10.0), [:λ => 3.0, :σ => 1.0])
+  sol = solve(prob, SRIW1())  # SDE solver for the diffusion component
+
+  # State-dependent rate → VariableRateJump (e.g. pure-birth / Yule process)
+  @poissonians dN_birth(k * X)  # rate depends on state X
+  ```
+  We hope to add a more refined classification into `VariableRateJump`s,
+  `ConstantRateJump`s, and `MassActionJump`s in the future.
+
+- **`ode_model`, `sde_model`, and `jump_model` error with informative messages**
+  when called on systems containing poissonians. Use `HybridProblem` instead,
+  which handles the poissonian-to-jump conversion automatically.
+
+#### New: `use_legacy_noise` kwarg for SDE systems
+
+- **`sde_model` and `SDEProblem` now accept `use_legacy_noise = true`
+  (default)** which uses the traditional `noise_eqs` matrix approach for
+  simple SDE systems without constraints, avoiding the overhead of
+  `mtkcompile`. Set to `false` to use the new Brownian-variable-based approach
+  where SDE noise terms are embedded directly in the equation RHS as
+  `stoich * sqrt(|ratelaw|) * B_j`.
+
+- **`SDEProblem(rs::ReactionSystem, ...)` calls `mtkcompile` automatically
+  when necessary** — including when the system has user-declared brownians,
+  when using Brownian-based noise (`use_legacy_noise = false`), or when the
+  system has constraints/algebraic equations. Users do not need to pass
+  `structural_simplify = true` in these cases.
+
+#### New: Stoichiometric parameters automatically typed as `Int64` in DSL
+
+- **Parameters that appear in stoichiometric positions** within the
+  `@reaction_network` DSL are now automatically designated as `Int64`. There
+  is no need to manually declare them with a type annotation:
+  ```julia
+  rn = @reaction_network begin
+      k, n*A --> B    # n is inferred as a parameter and typed as Int64
+  end
+  ```
+
+  If you need a non-integer type for a stoichiometric parameter (e.g., for
+  fractional stoichiometry), explicitly declare it with the desired type —
+  this overrides the automatic `Int64` designation:
+  ```julia
+  rn = @reaction_network begin
+      @parameters n::Float64
+      k, n*A --> B    # n is Float64 because of the explicit declaration
+  end
+  ```
+
+#### New: `U0Map` and `ParameterMap` system-level metadata
+
+New metadata keys `U0Map` and `ParameterMap` with convenience accessors
+(`has_u0_map`, `get_u0_map`, `set_u0_map` and `has_parameter_map`,
+`get_parameter_map`, `set_parameter_map`) allow file parsers to store
+species/variable and parameter value mappings on a `ReactionSystem` in formats
+distinct from `initial_conditions`. These are set via the `metadata` keyword or
+`set_*` functions and are preserved through `flatten`, `complete`, and model
+conversions. **Note** that Catalyst does not use these at all, they, and other
+metadata, are intended to provide a way for users to cache additional
+information in a system.
+
+### Additional note: `remake` for `NonlinearProblems`s with `remove_conserved = true` fully functional
+Previously there were some limitations when applying `remake` on a
+`NonlinearProblems` where `remove_conserved = true` had been used. This is no
+longer the case. The associated warning has been removed, and the default is now
+`remove_conserved = false` for `NonlinearProblem`s, consistent with all other
+problem types.
+
+#### New: `tstops` field for `ReactionSystem`
+
+- **`ReactionSystem` now supports a `tstops` keyword argument** for specifying
+  extra time points at which the integrator should stop. These can be numeric
+  values or symbolic expressions of parameters. Tstops are automatically
+  forwarded through model conversions (`ode_model`, `sde_model`, `jump_model`,
+  `hybrid_model`) to the underlying `System`.
+
+  ```julia
+  @parameters t_switch
+  @species X(t)
+  @named rn = ReactionSystem([Reaction(k, nothing, [X])], t;
+      tstops = [t_switch, 5.0])
+  ```
+
+- **New `@tstops` DSL option** for declaring tstops within `@reaction_network`
+  and `@network_component`. Symbols appearing in tstop expressions that are not
+  already declared are auto-discovered as parameters (consistent with how
+  reaction rate parameters are inferred):
+
+  ```julia
+  rn = @reaction_network begin
+      @tstops begin
+          t_switch           # auto-discovered as a parameter
+          0.5 * t_switch
+      end
+      (p, d), 0 <--> X
+  end
+  ```
+
+- **Tstops are validated at construction time** — expressions containing
+  unknowns (species/variables) or the independent variable are rejected with
+  an informative error, since tstops must be computable before the solve starts.
+
+- **Tstops are handled through composition** (`flatten`, `extend`) and
+  equivalence checking (`isequivalent`), following the same patterns as events
+  and brownians.
+
+- **Solver support**: Symbolic tstops are supported for all problem types:
+  `ODEProblem`, `SDEProblem`, `JumpProblem`, and `HybridProblem`.
+
+## Catalyst 15.0
+- The Catalyst release process is changing; certain core dependencies of
+  Catalyst will now be capped to ensure Catalyst releases are only installed
+  with versions of dependencies for which Catalyst CI and doc build tests pass
+  (at the time the release is made). If you need a dependency version increased,
+  please open an issue and we can update it and make a new Catalyst release once
+  testing against the newer dependency version is complete.
+- **BREAKING:** New formula for inferring variables from equations (declared
+  using the `@equations` options) in the DSL. The order of inference of
+  species/variables/parameters is now:
+    1. Every symbol explicitly declared using `@species`, `@variables`, and
+       `@parameters` are assigned to the correct category.
+    2. Every symbol used as a reaction reactant is inferred as a species.
+    3. Every symbol not declared in (1) or (2) that occurs in an expression
+       provided after `@equations` is inferred as a variable.
+    4. Every symbol not declared in (1), (2), or (3) that occurs either as a
+       reaction rate or stoichiometric coefficient is inferred to be a
+       parameter. E.g. in
+       ```julia
+       @reaction_network begin
+           @equations V1 + S ~ V2^2
+           (p + S + V1), S --> 0
+       end
+       ```
+       `S` is inferred as a species, `V1` and `V2` as variables, and `p` as a
+       parameter. The previous special cases for the `@observables`, `@compounds`,
+       and `@differentials` options still hold. Finally, the `@require_declaration`
+       options (described in more detail below) can now be used to require everything
+       to be explicitly declared.
+- **BREAKING:** New formula for determining whether the default differentials
+  have been used within an `@equations` option. Now, if any expression `D(...)`
+  is encountered (where `...` can be anything), this is inferred as usage of the
+  default differential D. E.g. in the following equations `D` is inferred as a
+  differential with respect to the default independent variable:
+  ```julia
+  @reaction_network begin
+    @equations D(V) + V ~ 1
+  end
+  @reaction_network begin
+    @equations D(D(V)) ~ 1
+  end
+  ```
+  Please note that this cannot be used at the same time as `D` is used to
+  represent a species, variable, or parameter (including if these are implicitly
+  designated as such by e.g. appearing as a reaction reactant). 
+- **BREAKING:** Array symbolics support is more consistent with ModelingToolkit
+  v9. Parameter arrays are no longer scalarized by Catalyst, while species and
+  variables arrays still are (as in ModelingToolkit). As such, parameter arrays
+  should now be specified as arrays in value mappings, i.e.
+  ```julia
+  @parameters k[1:4]
+  pmap = [k => rand(4)]
+  ```
+  While one can still manually scalarize a parameter array, it is recommended
+  *not* to do this as it has significant performance costs with ModelingToolkit
+  v9. Note, scalarized parameter arrays passed to the two-argument
+  `ReactionSystem` constructor may become unscalarized.
+- **BREAKING:** We have introduced a restriction on bundling of reactions in the
+  DSL. Now, bundling is not permitted if multiple rates are provided but only
+  one set each of substrates/products. E.g. this model:
+  ```julia
+  @reaction_network begin
+    (k1,k2), X --> Y
+  end
+  ```
+  will now throw an error. The reason that users attempting to write
+  bi-directional reactions but typing `-->` instead of `<-->` would get a wrong
+  model. We decided that this kind of bundling was unlikely to be used, and
+  throwing errors for people who made the typo was more important. If you use
+  this type of bundling and it indeed is useful to you, please raise and issue
+  and we will see if we can sort something out.
+- **BREAKING:** Catalyst's network visualization capability has shifted from
+  using Graphviz to [GraphMakie.jl](https://graph.makie.org/stable/). To use
+  this functionality, load the GraphMakie extension by installing `Catalyst` and
+  `GraphMakie`, along with a Makie backend like `CairoMakie` or `GLMakie`. There
+  are two new methods for visualizing graphs: `plot_network` and
+  `plot_complexes`, which respectively display the species-reaction graph and
+  complex graph.
+  ```julia
+  using Catalyst, GraphMakie, GLMakie
+  brusselator = @reaction_network begin
+     A, ∅ --> X
+     1, 2X + Y --> 3X
+     B, X --> Y
+     1, X --> ∅
+  end
+  plot_network(brusselator)
+  ```
+- **BREAKING:** The letter Ø (used in Danish/Norwegian alphabet) is now
+  considered the same as ∅ (empty set). It can no longer be used as a
+  species/parameter.
+- **BREAKING:** When converting a Catalyst `ReactionSystem` to a ModelingToolkit
+  system, for example an `ODESystem`, Catalyst defined functions like
+  `hill(A,B,C,D)` are now replaced with the explicit rational function they
+  represent in the equations of the generated system. For example `mm(X,v,K)`
+  will be replaced with `v*X / (X + K)`. This can be disabled by passing the
+  keyword argument `expand_catalyst_funs = false`. e.g.
+  ```julia
+  using Catalyst
+  rn = @reaction_network begin
+    hill(X,v,K,n), A --> 0
+  end
+  osys = convert(ODESystem, rn)
+  ```
+  generates an ODE system with `D(A) ~ -((v*A(t)*(X^n)) / (K^n + X^n))`, while
+  ```julia
+  osys = convert(ODESystem, rn; expand_catalyst_funs = false)
+  ```
+  generates an ODE system with `D(A) ~ -A(t)*hill(X, v, K, n)`. This keyword
+  argument can also be passed to problems defined over `ReactionSystem`s, i.e.
+  when calling `ODEProblem(rn, u0, tspan, p; expand_catalyst_funs = false)`.
+- It is no longer recommended to install and use the full OrdinaryDiffEq library
+  to access specific ODE solvers. Instead, only install the specific
+  OrdinaryDiffEq sub-libraries that contain the desired solver. This
+  significantly reduces installation and package loading times. I.e. to use the
+  default solver that auto-switches between explicit and implicit methods,
+  install `OrdinaryDiffEqDefault`. To use `Tsit5` install `OrdinaryDiffEqTsit5`,
+  etc. The possible sub-libraries, each containing different solvers, can be
+  viewed [here](https://github.com/SciML/OrdinaryDiffEq.jl/tree/master/lib).
+- It should now be safe to use `remake` on problems which have had conservation
+  laws removed with the exception of `NonlinearProblem`s or `NonlinearSystem`s.
+  For NonlinearProblems it is safe to use `remake` if only updating `u0` values,
+  but it is not safe to update the value of the conserved constant, `Γ`. See
+  [the FAQ](https://docs.sciml.ai/Catalyst/stable/faqs/#faq_remake_nonlinprob)
+  for details.
+- Functional (e.g. time-dependent) parameters can now be used in Catalyst
+  models. These can e.g. be used to incorporate arbitrary time-dependent
+  functions (as a parameter) in a model. For more details on how to use these,
+  please read:
+  https://docs.sciml.ai/Catalyst/stable/model_creation/functional_parameters/.
+- Scoped species/variables/parameters are now treated similar to the latest MTK
+  releases (≥ 9.49).
+- A tutorial on making interactive plot displays using Makie has been added.
+- The BifurcationKit extension has been updated to v.4.
+- There is a new DSL option `@require_declaration` that will turn off automatic
+  inferring for species, parameters, and variables in the DSL. For example, the
+  following will now error:
+  ```julia
+  rn = @reaction_network begin
+    @require_declaration
+    (k1, k2), A <--> B
+  end
+  ```
+  When this flag is set, all symbolics must be explicitly declared. 
+  ```julia
+  rn = @reaction_network begin
+    @species A(t) B(t)
+    @parameters k1 k2
+    @require_declaration
+    (k1, k2), A <--> B
+  end
+  ```
+
+## Catalyst 14.4.1
+- Support for user-defined functions on the RHS when providing coupled equations 
+  for CRNs using the @equations macro. For example, the following now works: 
+  ```julia
+  using Catalyst
+  f(A, t) = 2*A*t
+  rn = @reaction_network begin
+    @equations D(A) ~ f(A,t)
+  end
+  ```
+  Note that user-defined functions will not work on the LHS of equations. 
+
+## Catalyst 14.4
+- Symbolics 6 support.
+
+
+
+## Catalyst 14.3
+- Support for simulating stochastic chemical kinetics models with explicitly
+  time-dependent propensities (i.e. where the resulting `JumpSystem` contains
+  `VariableRateJump`s). As such `JumpProblem`s need to be defined over
+  `ODEProblem`s or `SDEProblem`s instead of `DiscreteProblem`s we have
+  introduced a new input struct, `JumpInputs`, that handles selecting via
+  analysis of the generated `JumpSystem`, i.e. one can now say
+  ```julia
+  using Catalyst, OrdinaryDiffEq, JumpProcesses, Plots
+  rn = @reaction_network begin
+      k*(1 + sin(t)), 0 --> A
+  end
+  jinput = JumpInputs(rn, [:A => 0], (0.0, 10.0), [:k => .5])
+  # note that jinput.prob isa ODEProblem
+  jprob = JumpProblem(jinput)
+  sol = solve(jprob, Tsit5())
+  plot(sol, idxs = :A)
+
+  rn = @reaction_network begin
+      k, 0 --> A
+  end
+  jinput = JumpInputs(rn, [:A => 0], (0.0, 10.0), [:k => .5])
+  # note that jinput.prob isa DiscreteProblem
+  jprob = JumpProblem(jinput)
+  sol = solve(jprob)
+  plot(sol, idxs = :A)
+  ```
+  When calling solve for problems with explicit time-dependent propensities,
+  i.e. where `jinput.prob isa ODEProblem`, note that one must currently
+  explicitly select an ODE solver to handle time-stepping and integrating the
+  time-dependent propensities.
+- Note that solutions to jump problems with explicit time-dependent
+  propensities, i.e. a `JumpProblem` over an `ODEProblem`, require manual
+  selection of the variables to plot. That is, currently `plot(sol)` will error
+  in this case due to limitations in the SciMLBase plot recipe.
+
+## Catalyst 14.2
+- Support for auto-algorithm selection in `JumpProblem`s. For systems with only
+  propensities that do not have an explicit time-dependence (i.e. that are not
+  `VariableRateJump`s in JumpProcesses), one can now run model simulations via
+  ```julia
+  using Catalyst, JumpProcesses
+  model = @reaction_network begin
+    kB, S + E --> SE
+    kD, SE --> S + E
+    kP, SE --> P + E
+  end
+  u0 = [:S => 50, :E => 10, :SE => 0, :P => 0]
+  tspan = (0., 200.)
+  ps = [:kB => 0.01, :kD => 0.1, :kP => 0.1]
+  dprob = DiscreteProblem(model, u0, tspan, ps)
+  jprob = JumpProblem(model, dprob)
+  sol = solve(jprob)
+  ```
+  For small systems this will just use Gillespie's `Direct` method, transitioning to using `RSSA` and `RSSACR` as system size increase. Once can still manually select a given SSA, but no longer needs to specify `SSAStepper` when calling `solve`, i.e.
+  ```julia
+  # use the SortingDirect method instead
+  jprob = JumpProblem(model, dprob, SortingDirect())
+  sol = solve(jprob)
+  ```
+- Latexify recipe improvements including display fixes for array symbolics.
+- Deficiency one and concentration robustness checks.
 
 ## Catalyst 14.1.1
-The expansion of `ReactionSystem` models to spatial lattices has been enabled. Here follows a 
+The expansion of `ReactionSystem` models to spatial lattices has been enabled. Here follows a
 simple example where a Brusselator model is expanded to a 20x20 grid of compartments, with diffusion
 for species X, and then simulated using ODEs. Finally, an animation of the simulation is created.
 ```julia
@@ -29,14 +1085,14 @@ oprob = ODEProblem(lrs, u0, tspan, ps)
 
 # Simulate the ODE and plot the results.
 sol = solve(oprob, FBDF())
-lattice_animation(sol, :X, lrs, "brusselator.mp4")
+dspace_animation(sol, :X, lrs, "brusselator.mp4")
 ```
 The addition of spatial modelling in Catalyst contains a large number of new features, all of which are
-described in the [corresponding documentation](https://docs.sciml.ai/Catalyst/stable/spatial_modelling/lattice_reaction_systems/).
+described in the [corresponding documentation](https://docs.sciml.ai/Catalyst/stable/spatial_modelling/dspace_reaction_systems/).
 
 ## Catalyst 14.0.1
-Bug fix to address that independent variables, like time, should now be `@parameters` 
-according to MTKv9. Converted internal time variables to consistently use `default_t()` 
+Bug fix to address that independent variables, like time, should now be `@parameters`
+according to MTKv9. Converted internal time variables to consistently use `default_t()`
 to hopefully avoid such issues going forward.
 
 ## Catalyst 14.0

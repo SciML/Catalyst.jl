@@ -1,7 +1,60 @@
 # [Model Simulation Introduction](@id simulation_intro)
+```@raw html
+<details><summary><strong>Environment setup and package installation</strong></summary>
+```
+The following code sets up an environment for running the code on this page.
+```julia
+using Pkg
+Pkg.activate(; temp = true) # Creates a temporary environment, which is deleted when the Julia session ends.
+Pkg.add("Catalyst")
+Pkg.add("JumpProcesses")
+Pkg.add("OrdinaryDiffEq")
+Pkg.add("Plots")
+Pkg.add("StochasticDiffEq")
+```
+```@raw html
+</details>
+```
+```@raw html
+<details><summary><strong>Quick-start example</strong></summary>
+```
+The following code provides brief examples of the three main types of simulation.
+```julia
+using Catalyst, JumpProcesses, OrdinaryDiffEq, StochasticDiffEq
+
+# First we designate our model, initial condition, time span, and parameter values.
+rn = @reaction_network begin
+    (p,d), 0 <--> X
+end
+u0 = [:X => 2]
+tspan = (0.0, 10.0)
+ps = [:p => 5.0, :d => 0.25]
+# Now, for each simulation type, we first bundle these into a `XProblem`. 
+# This can be simulated using `solve` and the solution plotted using `plot`.
+
+# ODE simulation.
+oprob = ODEProblem(rn, u0, tspan, ps)
+osol = solve(oprob)
+plot(osol)
+
+# SDE simulation.
+sprob = SDEProblem(rn, u0, tspan, ps)
+ssol = solve(sprob)
+plot(ssol)
+
+# Jump simulation.
+jprob = JumpProblem(rn, u0, tspan, ps)
+jsol = solve(jprob)
+plot(jsol)
+```
+```@raw html
+</details>
+```
+  \
+  
 Catalyst's core functionality is the creation of *chemical reaction network* (CRN) models that can be simulated using ODE, SDE, and jump simulations. How such simulations are carried out has already been described in [Catalyst's introduction](@ref introduction_to_catalyst). This page provides a deeper introduction, giving some additional background and introducing various simulation-related options.
 
-Here we will focus on the basics, with other sections of the simulation documentation describing various specialised features, or giving advice on performance. Anyone who plans on using Catalyst's simulation functionality extensively is recommended to also read the documentation on [solution plotting](@ref simulation_plotting), and on how to [interact with simulation problems, integrators, and solutions](@ref simulation_structure_interfacing). Anyone with an application for which performance is critical should consider reading the corresponding page on performance advice for [ODE](@ref ode_simulation_performance), [SDE](@ref sde_simulation_performance), or [jump](@ref jump_simulation_guide) simulations.
+Here we will focus on the basics, with other sections of the simulation documentation describing various specialised features, or giving advice on performance. Anyone who plans on using Catalyst's simulation functionality extensively is recommended to also read the documentation on [solution plotting](@ref simulation_plotting), and on how to [interact with simulation problems, integrators, and solutions](@ref simulation_structure_interfacing). Anyone with an application for which performance is critical should consider reading the corresponding page on performance advice for [ODEs](@ref ode_simulation_performance), [SDEs](@ref sde_simulation_performance), or [jump simulations](@ref jump_simulation_guide).
 
 ### [Background to CRN simulations](@id simulation_intro_theory)
 This section provides some brief theory on CRN simulations. For details on how to carry out these simulations in actual code, please skip to the following sections.
@@ -79,7 +132,7 @@ These three different approaches are summed up in the following table:
 ```
 
 ## [Performing (ODE) simulations](@id simulation_intro_ODEs)
-The following section gives a (more throughout than [previous]) introduction of how to simulate Catalyst models. This is exemplified using ODE simulations (some ODE-specific options will also be discussed). Later on, we will describe things specific to [SDE](@ref simulation_intro_SDEs) and [jump](@ref simulation_intro_jumps) simulations. All ODE simulations are performed using the [OrdinaryDiffEq.jl](https://github.com/SciML/OrdinaryDiffEq.jl) package, which full documentation can be found [here](https://docs.sciml.ai/OrdinaryDiffEq/stable/). A dedicated section giving advice on how to optimise ODE simulation performance can be found [here](@ref ode_simulation_performance)
+The following section gives a (more complete introduction of how to simulate Catalyst models than our [previous introduction](@ref introduction_to_catalyst_massaction_ode)). This is illustrated using ODE simulations (some ODE-specific options will also be discussed). Later on, we will describe things specific to [SDE](@ref simulation_intro_SDEs) and [jump](@ref simulation_intro_jumps) simulations. All ODE simulations are performed using the [OrdinaryDiffEq.jl](https://github.com/SciML/OrdinaryDiffEq.jl) package, which full documentation can be found [here](https://docs.sciml.ai/OrdinaryDiffEq/stable/). A dedicated section giving advice on how to optimise ODE simulation performance can be found [here](@ref ode_simulation_performance)
 
 To perform any simulation, we must first define our model, as well as the simulation's initial conditions, time span, and parameter values. Here we will use a simple [two-state model](@ref basic_CRN_library_two_states):
 ```@example simulation_intro_ode
@@ -118,10 +171,16 @@ Some additional considerations:
 ### [Designating solvers and solver options](@id simulation_intro_solver_options)
 While good defaults are generally selected, OrdinaryDiffEq enables the user to customise simulations through a long range of options that can be provided to the `solve` function. This includes specifying a [solver algorithm](https://en.wikipedia.org/wiki/Numerical_methods_for_ordinary_differential_equations), which can be provided as a second argument to `solve` (if none is provided, a suitable choice is automatically made). E.g. here we specify that the `Rodas5P` method should be used:
 ```@example simulation_intro_ode
+using OrdinaryDiffEq
 sol = solve(oprob, Rodas5P())
 nothing # hide
 ```
-A full list of available solvers is provided [here](https://docs.sciml.ai/DiffEqDocs/stable/solvers/ode_solve/), and a discussion on optimal solver choices [here](@ref ode_simulation_performance_solvers).
+A full list of available solvers is provided [here](https://docs.sciml.ai/DiffEqDocs/stable/solvers/ode_solve/), and a discussion on optimal solver choices [here](@ref ode_simulation_performance_solvers). By default, the OrdinaryDiffEq.jl package only export a small set of the most widely used solvers. To access an expanded set, a specialised solver library must be imported. E.g. 
+
+
+
+!!! note
+    Loading OrdinaryDiffEq.jl through `using OrdinaryDiffEq` makes the default solver choice and the common solver families available. This is the simplest import for tutorials and exploratory workflows. Solver-specific packages still exist for users who want a smaller import surface, but the examples here use the main `OrdinaryDiffEq` package.
 
 Additional options can be provided as keyword arguments. E.g. the `maxiters` arguments determines the maximum number of simulation time steps (before the simulation is terminated). This defaults to `1e5`, but can be modified through:
 ```@example simulation_intro_ode
@@ -136,6 +195,7 @@ Here follows a list of solver options which might be of interest to the user.
 - `save_idxs`: Provides a vector of species whose values should be saved during the simulation. E.g. for `save_idxs = [:X1]`, only the value of species $X1$ is saved.
 - `maxiters`: The maximum number of time steps of the simulation. If this number is reached, the simulation is terminated.
 - `seed`: Sets a seed for stochastic simulations. Stochastic simulations with the same seed generate identical results.
+- `rng`: Sets the random number generator used by stochastic simulations, e.g. `rng = Xoshiro(1)`. For jump simulations, pass it here rather than to `JumpProblem`.
 
 A full list of solver options can be found [here](https://docs.sciml.ai/DiffEqDocs/stable/basics/common_solver_opts/).
 
@@ -189,7 +249,7 @@ plot(sol)
 we can see that while this simulation (unlike the ODE ones) exhibits some fluctuations.
 
 !!! note
-    Unlike for ODE and jump simulations, there are no good heuristics for automatically selecting suitable SDE solvers. Hence, for SDE simulations a solver must be provided. `STrapezoid` will work for a large number of cases. When this is not the case, however, please check the list of [available SDE solvers](https://docs.sciml.ai/DiffEqDocs/stable/solvers/sde_solve/) for a suitable alternative (making sure to select one compatible with non-diagonal noise and the [Ito interpretation]https://en.wikipedia.org/wiki/It%C3%B4_calculus).
+    Unlike for ODE and jump simulations, there are no good heuristics for automatically selecting suitable SDE solvers. Hence, for SDE simulations a solver must be provided. `STrapezoid` will work for a large number of cases. When this is not the case, however, please check the list of [available SDE solvers](https://docs.sciml.ai/DiffEqDocs/stable/solvers/sde_solve/) for a suitable alternative (making sure to select one compatible with non-diagonal noise and the [Ito interpretation](https://en.wikipedia.org/wiki/It%C3%B4_calculus).
 
 ### [Common SDE simulation pitfalls](@id simulation_intro_SDEs_pitfalls)
 Next, let us reduce species amounts (using [`remake`](@ref simulation_structure_interfacing_problems_remake)), thereby also increasing the relative amount of noise, we encounter a problem when the model is simulated:
@@ -262,6 +322,11 @@ two_state_model = @reaction_network begin
 end
 nothing # hide
 ```
+The model's chemical Langevin equation, where $η$ multiplies each reaction's noise term, is
+```@example simulation_intro_sde
+using Latexify # hide
+latexify(two_state_model; form = :sde, math_delimiters = true) # hide
+```
 Now we can tune the noise through $η$'s value. E.g. here we remove the noise entirely by setting $η = 0.0$ (thereby recreating an ODE simulation's behaviour):
 ```@example simulation_intro_sde
 u0 = [:X1 => 0.33, :X2 => 0.66, :η => 0.0]
@@ -292,7 +357,7 @@ While the `@default_noise_scaling` option is unavailable for [programmatically c
 
 Catalyst uses the [JumpProcesses.jl](https://github.com/SciML/JumpProcesses.jl) package to perform jump simulations. This section provides a brief introduction, with [JumpProcesses's documentation](https://docs.sciml.ai/JumpProcesses/stable/) providing a more extensive description. A dedicated section giving advice on how to optimise jump simulation performance can be found [here](@ref jump_simulation_guide).
 
-Jump simulations are performed using so-called `JumpProblem`s. Unlike ODEs and SDEs (for which the corresponding problem types can be created directly), jump simulations require first creating an intermediary `DiscreteProblem`. In this example, we first declare our two-state model and its initial conditions, time span, and parameter values.
+Jump simulations are performed using so-called `JumpProblem`s. In this example, we first declare our two-state model and its initial conditions, time span, and parameter values.
 ```@example simulation_intro_jumps
 using Catalyst, JumpProcesses, Plots
 two_state_model = @reaction_network begin
@@ -306,14 +371,9 @@ nothing # hide
 !!! note
     Since jump simulations typically simulate the integer copy-numbers of each species present in the system, we designate our initial conditions for jump simulations as integers. Decimal-numbered initial conditions (and thus jump simulations) are, however, also possible. While ODE and SDE simulations accept integer initial conditions, these will be converted to decimal numbers.
 
-Next, we bundle these into a `DiscreteProblem` (similarly to how `ODEProblem`s and `SDEProblem`s are created):
+Next, we use these as inputs to a `JumpProblem`:
 ```@example simulation_intro_jumps
-dprob = DiscreteProblem(two_state_model, u0, tspan, ps)
-nothing # hide
-```
-This is then used as input to a `JumpProblem`. The `JumpProblem` also requires the CRN model and [an aggregator](@ref simulation_intro_jumps_solver_designation) as input.
-```@example simulation_intro_jumps
-jprob = JumpProblem(two_state_model, dprob, Direct())
+jprob = JumpProblem(two_state_model, u0, tspan, ps)
 nothing # hide
 ```
 The `JumpProblem` can now be simulated using `solve` (just like any other problem type).
@@ -328,26 +388,39 @@ plot(sol)
 ```
 
 ### [Designating aggregators and simulation methods for jump simulations](@id simulation_intro_jumps_solver_designation)
-Jump simulations (just like ODEs and SDEs) are performed using solver methods. Unlike ODEs and SDEs, jump simulations are carried out by two different types of methods acting in tandem. First, an *aggregator* method is used to (after each reaction) determine the time to, and type of, the next reaction. Next, a simulation method is used to actually carry out the simulation.
+Jump simulations (just like ODEs and SDEs) are performed using stochastic simulation algorithms (SSAs) to generate exact samples of the underlying jump process. In JumpProcesses.jl and Catalyst, we call SSAs *aggregators*. These methods determine the time until, and type of, the next reaction in a system. A separate time-stepping method is then used to actually step from one reaction instance to the next.
 
-Several different aggregators are available (a full list is provided [here](https://docs.sciml.ai/JumpProcesses/stable/jump_types/#Jump-Aggregators-for-Exact-Simulation)). To designate a specific one, provide it as the third argument to the `JumpProblem`. E.g. to designate that the sorting direct method (`SortingDirect`) should be used, use:
+Several different aggregators are available (a full list is provided [here](https://docs.sciml.ai/JumpProcesses/stable/jump_types/#Jump-Aggregators-for-Exact-Simulation)). To designate a specific one, we use `JumpProblem`'s `aggregator` argument. E.g. to designate that the sorting direct method (`SortingDirect`) should be used, use:
 ```@example simulation_intro_jumps
-jprob = JumpProblem(two_state_model, dprob, SortingDirect())
+jprob = JumpProblem(two_state_model, u0, tspan, ps; aggregator =  SortingDirect())
 nothing # hide
 ```
-Especially for large systems, the choice of aggregator can significantly impact
+Especially for large systems, the choice of aggregator can dramatically impact
 simulation performance.
 
 ### [Jump simulations where some rate depends on time](@id simulation_intro_jumps_variableratejumps)
-For some models, the rate of some reactions depend on time. E.g. consider the following [circadian model](https://en.wikipedia.org/wiki/Circadian_rhythm), where the production rate of some protein ($P$) depends on a sinusoid function:
+For some models, the rate terms of reactions may explicitly depend on time. E.g. consider the following [circadian clock (inspired) model](https://en.wikipedia.org/wiki/Circadian_rhythm), where the production rate of some protein ($P$) depends on a sinusoid function:
 ```@example simulation_intro_jumps
 circadian_model = @reaction_network begin
     A*(sin(2π*f*t - ϕ)+1)/2, 0 --> P
     d, P --> 0
 end
 ```
-This type of model will generate so called *variable rate jumps*, `VariableRateJump`s in JumpProcesses. Simulation of such models is generally more computationally expensive than those without an explicit time dependence (and Catalyst currently lacks a good interface for this). A detailed description of how to carry out jump simulations for models with rates having an explicit time-dependence can be found [here](https://docs.sciml.ai/JumpProcesses/stable/tutorials/simple_poisson_process/#VariableRateJumps-for-processes-that-are-not-constant-between-jumps).
+This type of model will generate so called *variable rate jumps* (`VariableRateJump`s in JumpProcesses.jl). Such models can be simulated in Catalyst too, but note that now a method for time-stepping the solver must be provided to `solve`. Here ODE solvers should be given as they are used to handle integrating the explicitly time-dependent propensities for problems with variable rates, i.e. the proceeding example can be solved like
+```@example simulation_intro_jumps
+using OrdinaryDiffEq
+u0map = [:P => 0]
+pmap = [:f => 1.0, :A => 2.0, :ϕ => 0.0, :d => 1.0]
+tspan = (0.0, 24.0)
+jprob = JumpProblem(circadian_model, u0map, tspan, pmap)
+sol = solve(jprob, Tsit5())  # use the Tsit5 ODE solver to time-step
+plot(sol; idxs = :P, lw = 2)
+```
 
+!!! tip
+    Long simulations that use callbacks or `VariableRateJump`s can save far more
+    trajectory data than intended. See
+    [Common Mistakes: saving controls](@ref common_mistakes_save_positions).
 
 ---
 ## [Citation](@id simulation_intro_citation)

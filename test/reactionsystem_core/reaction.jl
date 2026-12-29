@@ -1,9 +1,10 @@
 ### Preparations ###
 
 # Fetch packages.
-using Catalyst, Test
-using Catalyst: get_symbolics
-using ModelingToolkit: value, get_variables!
+using Catalyst, DataStructures, Test
+using Catalyst: get_symbolics, SymbolicT
+using ModelingToolkitBase: value, get_variables!
+using Catalyst: has_physical_scale, get_physical_scale
 
 # Sets the default `t` to use.
 t = default_t()
@@ -29,12 +30,12 @@ let
         rx6 = Reaction(rate, [X], [x], [n1], [1])
 
         # Check `Reaction` types.
-        @test rx1 isa Reaction{Any,Int64}
-        @test rx2 isa Reaction{Any,Float64}
-        @test rx3 isa Reaction{Any,Any}
-        @test rx4 isa Reaction{Any,Rational{Int64}}
-        @test rx5 isa Reaction{Any,Any}
-        @test rx6 isa Reaction{Any,Any}
+        @test rx1 isa Reaction{SymbolicT,Int}
+        @test rx2 isa Reaction{SymbolicT,Float64}
+        @test rx3 isa Reaction{SymbolicT,Any}
+        @test rx4 isa Reaction{SymbolicT,Rational{Int}}
+        @test rx5 isa Reaction{SymbolicT,Any}
+        @test rx6 isa Reaction{SymbolicT,Any}
 
         # Check `Reaction` net stoichiometries.
         issetequal(rx1.netstoich, [X => -1])
@@ -73,6 +74,19 @@ let
     # Neither substrates nor products.
     @test_throws ArgumentError Reaction(k*A, [], [])
 
+    # Only constant species as substrates and products (equivalent to ∅ --> ∅).
+    @parameters x1 [isconstantspecies = true] x2 [isconstantspecies = true]
+    @test_throws ArgumentError Reaction(k, [x1], [])
+    @test_throws ArgumentError Reaction(k, [], [x1])
+    @test_throws ArgumentError Reaction(k, [x1], [x2])
+    @test_throws ArgumentError Reaction(k*A, [x1, x2], [x1], [2, 1], [3])
+    @test_throws ArgumentError @reaction k, $x1 --> 0
+    @test_throws ArgumentError @reaction_network begin
+        @parameters X [isconstantspecies = true]
+        k1, Y --> Z
+        k2, X --> 0
+    end
+
     # Substrate vector not of equal length to substrate stoichiometry vector.
     @test_throws ArgumentError Reaction(k*A, [X, X, Z], [], [1, 2], [])
 
@@ -88,6 +102,10 @@ let
     # Non-valid reactants (parameter or variable).
     @test_throws ArgumentError Reaction(k*A, [], [A])
     @test_throws ArgumentError Reaction(k*A, [], [k])
+
+    # Unsupported keyword arguments (e.g. misspelling `only_use_rate`, see issue #1578).
+    @test_throws MethodError Reaction(k, [X], [Y]; use_only_rate = true)
+    @test_throws MethodError Reaction(k, [X], [Y], [1], [1]; use_only_rate = true)
 end
 
 
@@ -108,9 +126,13 @@ let
 
     # Test `get_variables!`.
     @test issetequal(get_variables!([value(p)], rx1), [k1, X, p])
+    @test length(get_variables!([value(p)], rx1)) == 3
     @test issetequal(get_variables!([value(p)], rx2), [k1, k2, X, Y, n1, η1, p])
+    @test length(get_variables!([value(p)], rx2)) == 7
     @test issetequal(get_variables!([value(p)], rx3), [k1, k2, A, X, Y, Z, n1, n2, p])
+    @test length(get_variables!([value(p)], rx3)) == 9
     @test issetequal(get_variables!([value(p)], rx4), [X, t, Y, η1, η2, p])
+    @test length(get_variables!([value(p)], rx4)) == 6
 
     # Test `get_symbolics`.
     @test issetequal(get_symbolics(rx1), [k1, X])
@@ -133,10 +155,14 @@ let
     r = Reaction(k, [X], [X2], [2], [1]; metadata=metadata)
 
     @test Catalyst.getmetadata_dict(r) == [:noise_scaling => 0.0]
-    @test Catalyst.hasmetadata(r, :noise_scaling)
-    @test !Catalyst.hasmetadata(r, :nonexisting_metadata)
-    @test Catalyst.getmetadata(r, :noise_scaling) == 0.0
-    @test_throws Exception Catalyst.getmetadata(r, :misc)
+    @test hasmetadata(r, :noise_scaling)
+    @test !hasmetadata(r, :nonexisting_metadata)
+    @test getmetadata(r, :noise_scaling) == 0.0
+    @test_throws Exception getmetadata(r, :misc)
+    setmetadata(r, :test_metadata, 1234)
+    @test getmetadata(r, :test_metadata) == 1234
+    setmetadata(r, :test_metadata, 1111)
+    @test getmetadata(r, :test_metadata) == 1111
 
     metadata_repeated = [:noise_scaling => 0.0, :noise_scaling => 1.0, :metadata_entry => "unused"]
     @test_throws Exception Reaction(k, [X], [X2], [2], [1]; metadata=metadata_repeated)
@@ -153,7 +179,7 @@ let
 
     @test isequal(r1, r2)
     @test Catalyst.getmetadata_dict(r1) == Pair{Symbol,Any}[]
-    @test !Catalyst.hasmetadata(r1, :md)
+    @test !hasmetadata(r1, :md)
 end
 
 # Tests creation.
@@ -173,20 +199,20 @@ let
     r = Reaction(k, [X], [X2], [2], [1]; metadata=metadata)
 
     @test Catalyst.getmetadata_dict(r) isa Vector{Pair{Symbol,Any}}
-    @test Catalyst.hasmetadata(r, :md_1)
-    @test Catalyst.hasmetadata(r, :md_2)
-    @test Catalyst.hasmetadata(r, :md_3)
-    @test Catalyst.hasmetadata(r, :md_4)
-    @test Catalyst.hasmetadata(r, :md_5)
-    @test Catalyst.hasmetadata(r, :md_6)
-    @test !Catalyst.hasmetadata(r, :md_8)
+    @test hasmetadata(r, :md_1)
+    @test hasmetadata(r, :md_2)
+    @test hasmetadata(r, :md_3)
+    @test hasmetadata(r, :md_4)
+    @test hasmetadata(r, :md_5)
+    @test hasmetadata(r, :md_6)
+    @test !hasmetadata(r, :md_8)
 
-    @test isequal(Catalyst.getmetadata(r, :md_1), 1.0)
-    @test isequal(Catalyst.getmetadata(r, :md_2), false)
-    @test isequal(Catalyst.getmetadata(r, :md_3), "Hello world")
-    @test isequal(Catalyst.getmetadata(r, :md_4), :sym)
-    @test isequal(Catalyst.getmetadata(r, :md_5), X + X2^k -1)
-    @test isequal(Catalyst.getmetadata(r, :md_6), (0.1, 2.0))
+    @test isequal(getmetadata(r, :md_1), 1.0)
+    @test isequal(getmetadata(r, :md_2), false)
+    @test isequal(getmetadata(r, :md_3), "Hello world")
+    @test isequal(getmetadata(r, :md_4), :sym)
+    @test isequal(getmetadata(r, :md_5), X + X2^k -1)
+    @test isequal(getmetadata(r, :md_6), (0.1, 2.0))
 end
 
 # Tests the noise scaling metadata.
@@ -231,4 +257,39 @@ let
     @test Catalyst.hasmisc(r2)
     @test_throws Exception Catalyst.getmisc(r1)
     @test isequal(Catalyst.getmisc(r2), ('M', :M))
+end
+
+# tests for collect_vars!
+let
+    t = default_t()
+    @variables E(t) F(t)
+    @species A(t) B(t) C(t) D(t) 
+    @parameters k1, k2, η
+
+    rx = Reaction(k1*E, [A, B], [C], [k2*D, 3], [F], metadata = [:noise_scaling => η])
+    us = OrderedSet{Symbolics.SymbolicT}()
+    ps = OrderedSet{Symbolics.SymbolicT}()
+    @test ModelingToolkitBase.eqtype_supports_collect_vars(rx) == true
+    ModelingToolkitBase.collect_vars!(us, ps, rx, ModelingToolkitBase.unwrap(t))
+    @test us == Set((A, B, C, D, E, F))
+    @test ps == Set((k1, k2, η))
+end
+
+# tests for PhysicalScales
+let
+    t = default_t()
+    @species A(t) B(t) C(t)
+    @parameters k1, k2
+
+    rx = Reaction(k1, [A], [B], [2], [1]; metadata = [:physical_scale => PhysicalScale.Jump])
+    @test has_physical_scale(rx)
+    @test get_physical_scale(rx) == PhysicalScale.Jump
+
+    rx2 = Reaction(k1, [A], [B], [2], [1])
+    @test has_physical_scale(rx2) == false
+
+    rx3 = Reaction(k1, [A], [B], [2], [1]; 
+        metadata = [:physical_scale => PhysicalScale.Jump, :noise_scaling => 0.1])
+    @test has_physical_scale(rx3)
+    @test get_physical_scale(rx3) == PhysicalScale.Jump    
 end

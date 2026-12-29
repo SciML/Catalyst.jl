@@ -27,65 +27,86 @@ struct ReactionComplex{V <: Integer} <: AbstractVector{ReactionComplexElement{V}
     """The stoichiometric coefficients of all species participating in this complex."""
     speciesstoichs::Vector{V}
 
-    function ReactionComplex{V}(speciesids::Vector{Int},
-            speciesstoichs::Vector{V}) where {V <: Integer}
-        new{V}(speciesids, speciesstoichs)
+    function ReactionComplex{V}(
+            speciesids::Vector{Int},
+            speciesstoichs::Vector{V}
+        ) where {V <: Integer}
+        return new{V}(speciesids, speciesstoichs)
     end
 end
 
 # Special constructor.
-function ReactionComplex(speciesids::Vector{Int},
-        speciesstoichs::Vector{V}) where {V <: Integer}
+function ReactionComplex(
+        speciesids::Vector{Int},
+        speciesstoichs::Vector{V}
+    ) where {V <: Integer}
     (length(speciesids) == length(speciesstoichs)) ||
         error("Creating a complex with different number of species ids and associated stoichiometries.")
-    ReactionComplex{V}(speciesids, speciesstoichs)
+    return ReactionComplex{V}(speciesids, speciesstoichs)
 end
 
 # Defines base function overloads for `ReactionComplex`.
 function (==)(a::ReactionComplex{V}, b::ReactionComplex{V}) where {V <: Integer}
-    (a.speciesids == b.speciesids) &&
+    return (a.speciesids == b.speciesids) &&
         (a.speciesstoichs == b.speciesstoichs)
 end
 
 function hash(rc::ReactionComplex, h::UInt)
-    Base.hash(rc.speciesids, Base.hash(rc.speciesstoichs, h))
+    return Base.hash(rc.speciesids, Base.hash(rc.speciesstoichs, h))
 end
 
 Base.size(rc::ReactionComplex) = size(rc.speciesids)
 Base.length(rc::ReactionComplex) = length(rc.speciesids)
 
 function Base.getindex(rc::ReactionComplex, i...)
-    ReactionComplexElement(getindex(rc.speciesids, i...), getindex(rc.speciesstoichs, i...))
+    return ReactionComplexElement(getindex(rc.speciesids, i...), getindex(rc.speciesstoichs, i...))
 end
 
 function Base.setindex!(rc::ReactionComplex, t::ReactionComplexElement, i...)
     setindex!(rc.speciesids, t.speciesid, i...)
     setindex!(rc.speciesstoichs, t.speciesstoich, i...)
-    rc
+    return rc
 end
 
 function Base.isless(a::ReactionComplexElement, b::ReactionComplexElement)
-    isless(a.speciesid, b.speciesid)
+    return isless(a.speciesid, b.speciesid)
 end
 
 Base.Sort.defalg(::ReactionComplex) = Base.DEFAULT_UNSTABLE
 
 ### NetworkProperties Structure ###
+const __UNINITIALIZED_CONSERVED_CONSTS = unwrap(only(@parameters __UNINITIALIZED[1:1]))
 
 #! format: off
 # Internal cache for various ReactionSystem calculated properties
-Base.@kwdef mutable struct NetworkProperties{I <: Integer, V <: BasicSymbolic{Real}}
+Base.@kwdef mutable struct NetworkProperties{I <: Integer, V <: SymbolicT}
+    """Indicates if the network properties have been computed yet. true if not yet computed."""
     isempty::Bool = true
+    """The network stoichiometric matrix. Rows correspond to species, columns to reactions."""
     netstoichmat::Union{Matrix{Int}, SparseMatrixCSC{Int, Int}} = Matrix{Int}(undef, 0, 0)
+    """The conservation matrix. Rows correspond to conservation laws, columns to species."""
     conservationmat::Matrix{I} = Matrix{I}(undef, 0, 0)
+    """The cycle matrix."""
     cyclemat::Matrix{I} = Matrix{I}(undef, 0, 0)
+    """The column order of the stoichiometric matrix after row echelon form reduction. First
+    `rank` entries are the indices of independent species, next `nullity` entries are the
+    indices of dependent species."""
     col_order::Vector{Int} = Int[]
+    """The rank of the stoichiometric matrix, i.e. number of independent species."""
     rank::Int = 0
+    """The nullity of the stoichiometric matrix, i.e. number of dependent species."""
     nullity::Int = 0
+    """The independent species."""
     indepspecs::Set{V} = Set{V}()
+    """The dependent species."""
     depspecs::Set{V} = Set{V}()
+    """The conserved equations in the form dependent_species = conserved_constant - ..."""
     conservedeqs::Vector{Equation} = Equation[]
+    """The definitions of the conserved constants in the form conserved_constant = dependent_species + ..."""
     constantdefs::Vector{Equation} = Equation[]
+    """The conserved constant symbolic vector, or a default value if not yet initialized."""
+    conservedconst::SymbolicT = __UNINITIALIZED_CONSERVED_CONSTS
+    """Map from symbolics for each species to their index in the species vector."""
     speciesmap::Dict{V, Int} = Dict{V, Int}()
     complextorxsmap::OrderedDict{ReactionComplex{Int}, Vector{Pair{Int, Int}}} = OrderedDict{ReactionComplex{Int},Vector{Pair{Int,Int}}}()
     complexes::Vector{ReactionComplex{Int}} = Vector{ReactionComplex{Int}}(undef, 0)
@@ -96,16 +117,15 @@ Base.@kwdef mutable struct NetworkProperties{I <: Integer, V <: BasicSymbolic{Re
     linkageclasses::Vector{Vector{Int}} = Vector{Vector{Int}}(undef, 0)
     stronglinkageclasses::Vector{Vector{Int}} = Vector{Vector{Int}}(undef, 0)
     terminallinkageclasses::Vector{Vector{Int}} = Vector{Vector{Int}}(undef, 0)
-
-    checkedrobust::Bool = false 
+    checkedrobust::Bool = false
     robustspecies::Vector{Int} = Vector{Int}(undef, 0)
-    deficiency::Int = -1 
+    deficiency::Int = -1
 end
 #! format: on
 
 # Defines base function overloads for `NetworkProperties`.
 function Base.show(io::IO, nps::NetworkProperties)
-    if (nps.conservationmat !== nothing)
+    return if (nps.conservationmat !== nothing)
         println(io, "Conserved Equations: ")
         foreach(eq -> println(io, eq), nps.conservedeqs)
         println()
@@ -114,7 +134,7 @@ end
 Base.isempty(nps::NetworkProperties) = getfield(nps, :isempty)
 function Base.setproperty!(nps::NetworkProperties, sym::Symbol, x)
     (sym !== :isempty) && setfield!(nps, :isempty, false)
-    setfield!(nps, sym, x)
+    return setfield!(nps, sym, x)
 end
 
 # Resets computed properties.
@@ -126,6 +146,7 @@ function reset!(nps::NetworkProperties{I, V}) where {I, V}
     empty!(nps.col_order)
     nps.rank = 0
     nps.nullity = 0
+    nps.conservedconst = __UNINITIALIZED_CONSERVED_CONSTS
     empty!(nps.indepspecs)
     empty!(nps.depspecs)
     empty!(nps.conservedeqs)
@@ -146,7 +167,11 @@ function reset!(nps::NetworkProperties{I, V}) where {I, V}
 
     # this needs to be last due to setproperty! setting it to false
     nps.isempty = true
-    nothing
+    return nothing
+end
+
+function initialized_conserved(nps::NetworkProperties)
+    return nps.conservedconst !== __UNINITIALIZED_CONSERVED_CONSTS
 end
 
 ### ReactionSystem Constructor Functions ###
@@ -154,72 +179,166 @@ end
 # Used to sort the reaction/equation vector as reactions first, equations second.
 eqsortby(eq::CatalystEqType) = eq isa Reaction ? 1 : 2
 
-# Figures out a type.
-function get_speciestype(iv, unknowns, systems)
-    T = Nothing
-    !isempty(unknowns) && (T = typeof(first(unknowns)))
-
-    if !isempty(systems)
-        for sys in Iterators.filter(s -> s isa ReactionSystem, systems)
-            sts = MT.unknowns(sys)
-            if !isempty(sts)
-                T = typeof(first(sts))
-                break
-            end
-        end
-    end
-
-    if T <: Nothing
-        @variables A($iv)
-        T = typeof(MT.unwrap(A))
-    end
-
-    T
-end
-
-# search the symbolic expression for parameters or unknowns
-# and save in ps and us respectively. vars is used to cache results
-function findvars!(ps, us, exprtosearch, ivs, vars)
-    MT.get_variables!(vars, exprtosearch)
-    for var in vars
-        (var ∈ ivs) && continue
-        if MT.isparameter(var)
-            push!(ps, var)
-        else
-            push!(us, var)
-        end
-    end
-    empty!(vars)
-end
-# Special dispatch for equations, applied `findvars!` to left-hand and right-hand sides.
-function findvars!(ps, us, eq_to_search::Equation, ivs, vars)
-    findvars!(ps, us, eq_to_search.lhs, ivs, vars)
-    findvars!(ps, us, eq_to_search.rhs, ivs, vars)
-end
-# Special dispatch for Vectors (applies it to each vector element).
-function findvars!(ps, us, exprs_to_search::Vector, ivs, vars)
-    foreach(exprtosearch -> findvars!(ps, us, exprtosearch, ivs, vars), exprs_to_search)
-end
-
-# Loops through all events in an supplied event vector, adding all unknowns and parameters found in
+# Loops through all events in a supplied event vector, adding all unknowns and parameters found in
 # its condition and affect functions to their respective vectors (`ps` and `us`).
-function find_event_vars!(ps, us, events::Vector, ivs, vars)
-    foreach(event -> find_event_vars!(ps, us, event, ivs, vars), events)
+# Uses MT.collect_vars! for consistency with other variable discovery in the codebase.
+function find_event_vars!(ps, us, events::Vector, t)
+    return foreach(event -> find_event_vars!(ps, us, event, t), events)
 end
 # For a single event, adds quantities from its condition and affect expression(s) to `ps` and `us`.
-# Applies `findvars!` to the event's condition (`event[1])` and affec (`event[2]`).
-function find_event_vars!(ps, us, event, ivs, vars)
-    findvars!(ps, us, event[1], ivs, vars)
-    findvars!(ps, us, event[2], ivs, vars)
+# Two dispatches required: events can be given as a MTK callback structure or a Pair of symbolic expressions.
+function find_event_vars!(ps, us, event::Pair, t)
+    MT.collect_vars!(us, ps, event[1], t)  # condition
+    return MT.collect_vars!(us, ps, event[2], t)  # affect
+end
+function find_event_vars!(ps, us, event::MT.AbstractCallback, t)
+    MT.collect_vars!(us, ps, event.conditions, t)
+    return MT.collect_vars!(us, ps, event.affect.affect, t)
+end
+
+# ModelingToolkitBase only supports symbolic jumps. Throws an informative error for a
+# `ConstantRateJump` or `VariableRateJump` whose rate or affect is a Julia function (instead
+# of the `MethodError` ModelingToolkitBase throws when collecting its variables).
+function check_jumps_symbolic(jumps)
+    for (i, jump) in enumerate(jumps)
+        (jump isa ConstantRateJump || jump isa VariableRateJump) || continue
+        if jump.rate isa Function || jump.affect! isa Function
+            throw(ArgumentError("Jump $i is a $(nameof(typeof(jump))) with a Julia function as its rate or affect. `ReactionSystem`s only support symbolic jumps: give the rate as a symbolic expression and the affect as a vector of equations, e.g. `ConstantRateJump(k * X, [X ~ Pre(X) + 1])`."))
+        end
+    end
+    return nothing
+end
+
+# Loops through all jumps, adding all unknowns and parameters found to their respective vectors.
+# Uses MT.collect_vars! which has dispatches for MassActionJump, ConstantRateJump, and VariableRateJump.
+function find_jump_vars!(ps, us, jumps::Vector, t)
+    check_jumps_symbolic(jumps)
+    for jump in jumps
+        MT.collect_vars!(us, ps, jump, t)
+    end
+    return
+end
+
+# Loops through all tstop expressions, adding encountered unknowns and parameters
+# to their respective vectors (`ps` and `us`). Unwraps each expression (Num → SymbolicT)
+# so that `collect_vars!` can traverse it.
+function find_tstop_vars!(ps, us, tstops::Vector, t)
+    for ts in tstops
+        MT.collect_vars!(us, ps, unwrap(ts), t)
+    end
+    return
+end
+
+# Errors for an equation for a whole array (e.g. `D(V) ~ -V` for an array variable `V`), which
+# isn't supported: equations, like reactions, must refer to arrays through their elements.
+function check_scalar_equations(eqs)
+    for eq in eqs
+        (eq isa Equation) || continue
+        if symtype(unwrap(eq.lhs)) <: AbstractArray || symtype(unwrap(eq.rhs)) <: AbstractArray
+            throw(ArgumentError("The equation `$eq` is for a whole array, which `ReactionSystem`s don't support. Write one equation per element instead (e.g. with `Symbolics.scalarize(eq)`)."))
+        end
+    end
+    return nothing
+end
+
+# The unknowns with each array unknown (e.g. `X` from `@species X(t)[1:2]`) replaced by its
+# elements, without duplicates. Other unknowns, including array elements (`X[1]`), are kept as
+# given. The DSL scalarizes the unknowns it declares, and reactions refer to array species through
+# their elements, but array unknowns can still be given to the explicit constructor.
+# ModelingToolkitBase doesn't handle unscalarized array unknowns correctly in jumps and events
+# (SciML/ModelingToolkit.jl#5428).
+function scalarize_unknowns(unknowns)
+    us = SymbolicT[]
+    for u in unknowns
+        u = unwrap(u)
+        if symtype(u) <: AbstractArray
+            append!(us, unwrap.(vec(Symbolics.scalarize(u))))
+        else
+            push!(us, u)
+        end
+    end
+    return unique!(us)
+end
+
+# Splits each equation for a whole array (e.g. `D(V) ~ -V` for an array variable `V`) into one
+# equation per element (each array's in column-major order), as `scalarize_unknowns` does for
+# array unknowns. Reactions and scalar equations are kept as given. Errors if the two sides have
+# different sizes (`Symbolics.scalarize` would broadcast one over the other).
+function scalarize_equations(eqs)
+    out = CatalystEqType[]
+    for eq in eqs
+        if (eq isa Equation) &&
+                (symtype(unwrap(eq.lhs)) <: AbstractArray || symtype(unwrap(eq.rhs)) <: AbstractArray)
+            lhs, rhs = Symbolics.scalarize(eq.lhs), Symbolics.scalarize(eq.rhs)
+            if size(lhs) != size(rhs)
+                throw(ArgumentError("The two sides of the equation `$eq` have different sizes ($(size(lhs)) and $(size(rhs))), so it can't be split into one equation per element."))
+            end
+            append!(out, vec(lhs .~ rhs))
+        else
+            push!(out, eq)
+        end
+    end
+    return out
+end
+
+# Validates that tstop expressions only contain parameters and constants (no unknowns or
+# independent variable). Tstops must be computable before the solve starts, so they cannot
+# depend on dynamic state. A tstop is either a scalar (a period) or an array of time points;
+# each element of an array is checked.
+function check_tstops(tstops, unknowns, iv)
+    isempty(tstops) && return nothing
+    unknowns_set = Set(unknowns)
+    SymT = typeof(iv)
+    found_us = OrderedSet{SymT}()
+    found_ps = OrderedSet{SymT}()
+    for ts in tstops
+        check_tstop(ts, unknowns_set, iv, found_us, found_ps)
+    end
+    return nothing
+end
+
+function check_tstop(ts, unknowns_set, iv, found_us, found_ps)
+    tsu = Symbolics.value(ts)
+    # An array of time points: check each one.
+    if tsu isa AbstractArray
+        for x in tsu
+            check_tstop(x, unknowns_set, iv, found_us, found_ps)
+        end
+        return nothing
+    end
+    # Numeric literals are always valid tstops — skip symbolic checks.
+    (tsu isa Real) && return nothing
+    # Check that the independent variable does not appear in the tstop expression.
+    if isequal(tsu, iv) || hasnode(x -> isequal(x, iv), tsu)
+        throw(ArgumentError("Tstop expression `$ts` depends on the independent variable `$iv`. Tstops must be computable before the solve starts."))
+    end
+    # Check that no unknowns (species/variables) appear in the tstop expression.
+    empty!(found_us)
+    empty!(found_ps)
+    MT.collect_vars!(found_us, found_ps, tsu, iv)
+    for v in found_us
+        if v in unknowns_set
+            throw(ArgumentError("Tstop expression `$ts` contains unknown `$v`. Tstops must only depend on parameters and constants, not dynamic state."))
+        end
+    end
+    return nothing
+end
+
+# Normalizes a tstop via `Symbolics.value`: unwraps `Num`s to symbolic expressions and gets
+# plain numbers from numeric literals that array promotion turned into `Num`s (e.g. the 5.0
+# in `[p, 5.0]`). The elements of an array of time points are normalized one by one.
+function value_tstop(ts)
+    tsu = Symbolics.value(ts)
+    return (tsu isa AbstractArray) ? map(Symbolics.value, tsu) : tsu
 end
 
 ### ReactionSystem Structure ###
 
-""" 
+"""
 WARNING!!!
 
-The following variable is used to check that code that should be updated when the `ReactionSystem` 
-fields are updated has in fact been updated. Do not just blindly update this without first checking 
+The following variable is used to check that code that should be updated when the `ReactionSystem`
+fields are updated has in fact been updated. Do not just blindly update this without first checking
 all such code and updating it appropriately (e.g. serialization). Please use a search for
 `reactionsystem_fields` throughout the package to ensure all places which should be updated, are updated.
 """
@@ -227,9 +346,10 @@ all such code and updating it appropriately (e.g. serialization). Please use a s
 # structure have been updated (in the `reactionsystem_uptodate_check` function).
 const reactionsystem_fields = (
     :eqs, :rxs, :iv, :sivs, :unknowns, :species, :ps, :var_to_name,
-    :observed, :name, :systems, :defaults, :connection_type,
+    :observed, :name, :systems, :bindings, :initial_conditions,
     :networkproperties, :combinatoric_ratelaws, :continuous_events,
-    :discrete_events, :metadata, :complete)
+    :discrete_events, :tstops, :brownians, :poissonians, :jumps, :metadata, :complete, :parent,
+)
 
 """
 $(TYPEDEF)
@@ -251,56 +371,68 @@ Continuing from the example in the [`Reaction`](@ref) definition:
 
 Keyword Arguments:
 - `observed::Vector{Equation}`, equations specifying observed variables.
-- `systems::Vector{AbstractSystems}`, vector of sub-systems. Can be `ReactionSystem`s,
-  `ODESystem`s, or `NonlinearSystem`s.
+- `systems::Vector{ReactionSystem}`, vector of sub-`ReactionSystem`s.
 - `name::Symbol`, the name of the system (must be provided, or `@named` must be used).
-- `defaults::Dict`, a dictionary mapping parameters to their default values and species to
-  their default initial values.
-- `checks = true`, boolean for whether to check units.
+- `initial_conditions::SymmapT`, a dictionary mapping parameters and species to their initial
+  values.
+- `checks = true`, boolean for whether to run structural checks at construction time.
+- `unit_checks = false`, boolean for whether to perform unit validation at construction time.
+  Uses [`Catalyst.validate_units`](@ref) / [`Catalyst.assert_valid_units`](@ref). Units should
+  be specified with symbolic units (`us"..."`) from DynamicQuantities.
 - `networkproperties = NetworkProperties()`, cache for network properties calculated via API
   functions.
 - `combinatoric_ratelaws = true`, sets the default value of `combinatoric_ratelaws` used in
-  calls to `convert` or calling various problem types with the `ReactionSystem`.
+  conversion functions ([`ode_model`](@ref), [`sde_model`](@ref), [`jump_model`](@ref),
+  [`ss_ode_model`](@ref), [`hybrid_model`](@ref)) or when calling problem constructors with
+  the `ReactionSystem`.
 - `balanced_bc_check = true`, sets whether to check that BC species appearing in reactions
   are balanced (i.e appear as both a substrate and a product with the same stoichiometry).
-
-Notes:
-- ReactionSystems currently do rudimentary unit checking, requiring that all species have
-  the same units, and all reactions have rate laws with units of (species units) / (time
-  units). Unit checking can be disabled by passing the keyword argument `checks=false`.
+- `tstops = []`, a vector of extra times for the integrator to stop at. Each entry is either
+  a scalar, a period (the integrator stops at `t0 + period`, `t0 + 2period`, ... up to the
+  end of the time span), or an array of time points. Both can be numeric values or symbolic
+  expressions of parameters.
+- `brownians`, vector of Brownian variables for non-reaction SDE noise (created via
+  `@brownians`). Auto-discovered from equations in the two-argument constructor.
+- `poissonians`, vector of Poissonian variables for Poisson jump noise (created via
+  `@poissonians`). Auto-discovered from equations in the two-argument constructor.
+- `jumps`, vector of non-reaction jump processes.
 """
-struct ReactionSystem{V <: NetworkProperties} <:
-       MT.AbstractTimeDependentSystem
+struct ReactionSystem{V <: NetworkProperties} <: MT.AbstractSystem
     """The equations (reactions and algebraic/differential) defining the system."""
     eqs::Vector{CatalystEqType}
     """The Reactions defining the system. """
     rxs::Vector{Reaction}
     """Independent variable (usually time)."""
-    iv::BasicSymbolic{Real}
+    iv::SymbolicT
     """Spatial independent variables"""
-    sivs::Vector{BasicSymbolic{Real}}
+    sivs::Vector{SymbolicT}
     """All dependent (unknown) variables, species and non-species. Must not contain the
     independent variable."""
-    unknowns::Vector{BasicSymbolic{Real}}
+    unknowns::Vector{SymbolicT}
     """Dependent unknown variables representing species"""
-    species::Vector{BasicSymbolic{Real}}
+    species::Vector{SymbolicT}
     """Parameter variables. Must not contain the independent variable."""
-    ps::Vector{Any}
+    ps::Vector{SymbolicT}
     """Maps Symbol to corresponding variable."""
-    var_to_name::Dict{Symbol, Any}
+    var_to_name::Dict{Symbol, SymbolicT}
     """Equations for observed variables."""
     observed::Vector{Equation}
     """The name of the system"""
     name::Symbol
     """Internal sub-systems"""
-    systems::Vector
+    systems::Vector{ReactionSystem}
     """
-    The default values to use when initial conditions and/or
-    parameters are not supplied in `ODEProblem`.
+    Binding relations for variables/parameters. The bound variable (key) is completely
+    determined by the binding (value). Providing an initial condition for a bound variable
+    is an error. Bindings for variables (ones created via `@species`, `@variables`, and `@discretes`)
+    are treated as initial conditions.
     """
-    defaults::Dict
-    """Type of the system"""
-    connection_type::Any
+    bindings::MT.ROSymmapT
+    """
+    The initial values to use when initial conditions and/or
+    parameters are not supplied to problem constructors.
+    """
+    initial_conditions::SymmapT
     """`NetworkProperties` object that can be filled in by API functions. INTERNAL -- not
     considered part of the public API."""
     networkproperties::V
@@ -318,70 +450,108 @@ struct ReactionSystem{V <: NetworkProperties} <:
     """
     discrete_events::Vector{MT.SymbolicDiscreteCallback}
     """
-    Metadata for the system, to be used by downstream packages. 
+    tstops: A `Vector{Any}` of extra times for the integrator to stop at. Each entry is
+    either a scalar (a period) or an array of time points, given as numeric values or
+    symbolic expressions of parameters.
     """
-    metadata::Any
+    tstops::Vector{Any}
+    """Brownian variables for non-reaction noise, created via @brownians."""
+    brownians::Vector{SymbolicT}
+    """Poissonian variables for Poisson jump noise, created via @poissonians."""
+    poissonians::Vector{SymbolicT}
+    """Non-reaction jumps (VariableRateJump, ConstantRateJump, MassActionJump)."""
+    jumps::Vector{JumpType}
+    """
+    Metadata for the system, to be used by downstream packages.
+    """
+    metadata::MT.MetadataT
     """
     complete: if a model `sys` is complete, then `sys.x` no longer performs namespacing.
     """
     complete::Bool
+    """
+    The hierarchical parent system before simplification that MTK now seems to require for
+    hierarchical namespacing to work in indexing.
+    """
+    parent::Union{Nothing, ReactionSystem}
 
     # inner constructor is considered private and may change between non-breaking releases.
-    function ReactionSystem(eqs, rxs, iv, sivs, unknowns, spcs, ps, var_to_name, observed,
-            name, systems, defaults, connection_type, nps, cls, cevs, devs,
-            metadata = nothing, complete = false; checks::Bool = true)
+    function ReactionSystem(
+            eqs, rxs, iv, sivs, unknowns, spcs, ps, var_to_name, observed,
+            name, systems, bindings, initial_conditions, nps, cls, cevs, devs, tstops,
+            brownians, poissonians, jumps, metadata, complete = false, parent = nothing;
+            checks::Bool = true, unit_checks::Bool = false
+        )
 
-        # Checks that all parameters have the appropriate Symbolics type.
-        for p in ps
-            (p isa Symbolics.BasicSymbolic) ||
-                error("Parameter $p is not a `BasicSymbolic`. This is required.")
+        # Structural checks (fast, always on by default).
+        # Completed systems don't namespace their symbols, so they can't be subsystems (as for
+        # `compose`, `extend` and ModelingToolkitBase's `System`).
+        if checks
+            for sys in systems
+                MT.iscomplete(sys) && throw(ArgumentError("Subsystem $(nameof(sys)) is complete, so it can't be used as a subsystem (a completed system doesn't namespace its symbols). Use the system from before `complete` is called on it, e.g. one created with `@network_component` rather than `@reaction_network`. If this error comes from loading a file written by `save_reactionsystem` with Catalyst 17.0.3 or earlier, edit the file to delete the `complete(rs)` line that follows the subsystem's `ReactionSystem(...; name = :$(nameof(sys)))` call (keep the final `complete(rs)` line of the top-level system)."))
+            end
         end
-
-        # unit checks are for ODEs and Reactions only currently
-        nonrx_eqs = Equation[eq for eq in eqs if eq isa Equation]
+        checks && check_scalar_equations(eqs)
         if checks && isempty(sivs)
             check_variables(unknowns, iv)
             check_parameters(ps, iv)
             nonrx_eqs = Equation[eq for eq in eqs if eq isa Equation]
             !isempty(nonrx_eqs) && check_equations(nonrx_eqs, iv)
             !isempty(cevs) && check_equations(equations(cevs), iv)
+            check_tstops(tstops, unknowns, iv)
         end
 
-        if isempty(sivs) && (checks == true || (checks & MT.CheckUnits) > 0)
-            if !all(u == 1.0 for u in ModelingToolkit.get_unit([unknowns; ps; iv]))
-                for eq in eqs
-                    (eq isa Equation) && check_units(eq)
-                end
-            end
+        # Checks that no (non-reaction) equation contains a differential w.r.t. a species.
+        for eq in eqs
+            (eq isa Reaction) && continue
+            (hasnode(is_species_diff, eq.lhs) || hasnode(is_species_diff, eq.rhs)) &&
+                error("An equation ($eq) contains a differential with respect to a species. This is currently not supported. If this is a functionality you require, please raise an issue on the Catalyst GitHub page and we can consider the best way to implement it.")
         end
-
         rs = new{typeof(nps)}(
             eqs, rxs, iv, sivs, unknowns, spcs, ps, var_to_name, observed,
-            name, systems, defaults, connection_type, nps, cls, cevs,
-            devs, metadata, complete)
-        checks && validate(rs)
-        rs
+            name, systems, bindings, initial_conditions, nps, cls, cevs,
+            devs, tstops, brownians, poissonians, jumps, metadata, complete, parent
+        )
+        unit_checks && assert_valid_units(rs; info = string("ReactionSystem constructor for ", name))
+        return rs
     end
 end
 
-# Four-argument constructor. Permits additional inputs as optional arguments.
+# Checks if a symbolic expression contains a differential with respect to a species (either directly
+# or somewhere within the differential expression).
+function is_species_diff(expr)
+    Symbolics.is_derivative(expr) || return false
+    return hasnode(ex -> (ex isa SymbolicT) && isspecies(ex) && !isbc(ex), expr)
+end
+
+# Five-argument constructor. Permits additional inputs as optional arguments.
 # Calls the full constructor.
-function ReactionSystem(eqs, iv, unknowns, ps;
+# Note: brownians and poissonians are explicit (not auto-discovered) in this constructor;
+# use the two-argument constructor for auto-discovery from equations.
+# `unit_checks = true` validates species unit consistency, reaction rate units, and
+# equation unit balance at construction time. Default is `false`.
+function ReactionSystem(
+        eqs, iv, unknowns, ps, brownians = SymbolicT[];
+        poissonians = SymbolicT[],
+        jumps = JumpType[],
         observed = Equation[],
         systems = [],
         name = nothing,
-        default_u0 = Dict(),
-        default_p = Dict(),
-        defaults = _merge(Dict(default_u0), Dict(default_p)),
-        connection_type = nothing,
+        bindings = SymmapT(),
+        initial_conditions = SymmapT(),
         checks = true,
+        unit_checks = false,
         networkproperties = nothing,
         combinatoric_ratelaws = true,
         balanced_bc_check = true,
         spatial_ivs = nothing,
         continuous_events = nothing,
         discrete_events = nothing,
-        metadata = nothing)
+        tstops = [],
+        metadata = MT.MetadataT(),
+        disable_forbidden_symbol_check = false,
+        skip_scalarize_equations = false
+    )
 
     # Error checks
     name === nothing &&
@@ -390,37 +560,49 @@ function ReactionSystem(eqs, iv, unknowns, ps;
     (length(unique(sysnames)) == length(sysnames)) ||
         throw(ArgumentError("System names must be unique."))
 
-    # Handle defaults values provided via optional arguments.
-    if !(isempty(default_u0) && isempty(default_p))
-        Base.depwarn(
-            "`default_u0` and `default_p` are deprecated. Use `defaults` instead.",
-            :ReactionSystem, force = true)
+    # Validate that all subsystems are ReactionSystems.
+    for sys in systems
+        sys isa ReactionSystem || error("ReactionSystem subsystems must be ReactionSystems. Got $(typeof(sys)).")
     end
-    defaults = MT.todict(defaults)
-    defaults = Dict{Any, Any}(value(k) => value(v) for (k, v) in pairs(defaults))
 
     # Extracts independent variables (iv and sivs), dependent variables (species and variables)
     # and parameters. Sorts so that species comes before variables in unknowns vector.
-    iv′ = value(iv)
+    iv′ = unwrap(iv)
     sivs′ = if spatial_ivs === nothing
         Vector{typeof(iv′)}()
     else
-        value.(MT.scalarize(spatial_ivs))
+        unwrap.(spatial_ivs)
     end
-    unknowns′ = sort!(value.(MT.scalarize(unknowns)), by = !isspecies)
+
+    unknowns′ = isempty(unknowns) ? SymbolicT[] : sort!(scalarize_unknowns(unknowns), by = !isspecies)
     spcs = filter(isspecies, unknowns′)
-    ps′ = value.(MT.scalarize(ps))
+    ps′ = isempty(ps) ? SymbolicT[] : unwrap.(ps)
+
+    # Process initial_conditions to unwrap Num wrappers.
+    initial_conditions = SymmapT(value(entry[1]) => value(entry[2]) for entry in initial_conditions)
+
+    # In addition to being supplied with the constructor, bindings are auto-discovered by
+    # MTKBase from variable metadata when Systems are created. The 5-argument System
+    # constructor calls process_variables! which extracts bindings from variables with
+    # symbolic default values. No explicit Catalyst handling is needed.
+    bindings = MT.defsdict(bindings)
+    filter!(!(Base.Fix1(===, MT.COMMON_NOTHING) ∘ last), bindings)
+    MT.check_bindings(ps′, bindings)
 
     # Checks that no (by Catalyst) forbidden symbols are used.
-    allsyms = Iterators.flatten((ps′, unknowns′))
-    if !all(sym -> getname(sym) ∉ forbidden_symbols_error, allsyms)
-        error("Catalyst reserves the symbols $forbidden_symbols_error for internal use. Please do not use these symbols as parameters or unknowns/species.")
+    if !disable_forbidden_symbol_check
+        allsyms = Iterators.flatten((ps′, unknowns′))
+        if !all(sym -> getname(sym) ∉ forbidden_symbols_error, allsyms)
+            error("Catalyst reserves the symbols $forbidden_symbols_error for internal use. Please do not use these symbols as parameters or unknowns/species.")
+        end
     end
 
     # Handles reactions and equations. Sorts so that reactions are before equations in the equations vector.
-    eqs′ = CatalystEqType[eq for eq in eqs]
+    # `skip_scalarize_equations = true` when the equations are already scalarized (e.g. by
+    # `make_ReactionSystem_internal`), to skip a redundant pass.
+    eqs′ = skip_scalarize_equations ? CatalystEqType[eq for eq in eqs] : scalarize_equations(eqs)
     sort!(eqs′; by = eqsortby)
-    rxs = Reaction[rx for rx in eqs if rx isa Reaction]
+    rxs = Reaction[rx for rx in eqs′ if rx isa Reaction]
 
     # Additional error checks.
     if any(MT.isparameter, unknowns′)
@@ -441,69 +623,114 @@ function ReactionSystem(eqs, iv, unknowns, ps;
     end
 
     # Adds all unknowns/parameters to the `var_to_name` vector.
-    # Adds their (potential) default values to the defaults vector.
-    var_to_name = Dict()
-    MT.process_variables!(var_to_name, defaults, unknowns′)
-    MT.process_variables!(var_to_name, defaults, ps′)
-    MT.collect_var_to_name!(var_to_name, eq.lhs for eq in observed)
-    #
+    # Adds their (potential) initial values to the initial_conditions dictionary.
+    var_to_name = Dict{Symbol, SymbolicT}()
+    MT.process_variables!(var_to_name, initial_conditions, bindings, unknowns′)
+    MT.process_variables!(var_to_name, initial_conditions, bindings, ps′)
+    MT.collect_var_to_name!(var_to_name, convert(Vector{SymbolicT}, [eq.lhs for eq in observed]))
+
     # Computes network properties.
     nps = if networkproperties === nothing
-        NetworkProperties{Int, get_speciestype(iv′, unknowns′, systems)}()
+        NetworkProperties{Int, SymbolicT}()
     else
         networkproperties
     end
 
-    # Creates the continuous and discrete callbacks.
-    ccallbacks = MT.SymbolicContinuousCallbacks(continuous_events)
-    dcallbacks = MT.SymbolicDiscreteCallbacks(discrete_events)
+    # Creates the continuous and discrete events.
+    continuous_events = create_symbolic_events(MT.SymbolicContinuousCallback, continuous_events)
+    discrete_events = create_symbolic_events(MT.SymbolicDiscreteCallback, discrete_events)
 
-    ReactionSystem(
+    # handles system metadata.
+    metadata = make_metadata(metadata)
+
+    # Process brownians, poissonians, and jumps (unwrap to be consistent with other symbolic vars).
+    brownians′ = isempty(brownians) ? SymbolicT[] : unwrap.(brownians)
+    poissonians′ = isempty(poissonians) ? SymbolicT[] : unwrap.(poissonians)
+    jumps′ = isempty(jumps) ? JumpType[] : collect(jumps)
+    # Checked after collecting, so that a single-pass `jumps` input is only iterated once.
+    check_jumps_symbolic(jumps′)
+    # Normalize tstops via `Symbolics.value` (see `value_tstop`).
+    tstops′ = Any[value_tstop(ts) for ts in tstops]
+
+    return ReactionSystem(
         eqs′, rxs, iv′, sivs′, unknowns′, spcs, ps′, var_to_name, observed, name,
-        systems, defaults, connection_type, nps, combinatoric_ratelaws,
-        ccallbacks, dcallbacks, metadata; checks = checks)
+        systems, bindings, initial_conditions, nps, combinatoric_ratelaws,
+        continuous_events, discrete_events, tstops′, brownians′, poissonians′, jumps′, metadata;
+        checks, unit_checks
+    )
+end
+
+# Handles that events can be a single event or a vector.
+create_symbolic_events(type, events::Vector) = [create_symbolic_event(type, event) for event in events]
+create_symbolic_events(type, event) = [create_symbolic_event(type, event)]
+create_symbolic_events(type, event::Nothing) = []
+
+# Converts an input event into a form which ModelingToolkit can handle.
+create_symbolic_event(type, event::MT.AbstractCallback) = event
+create_symbolic_event(type, event) = type(event)
+
+# Reformats the metadata in a format that MTK can handle. Long-term MTK will expose a public function
+# that we can (and should) use instead.
+function make_metadata(metadata)
+    if isempty(metadata)
+        metadata = MT.MetadataT()
+    elseif metadata isa MT.MetadataT
+        metadata = metadata
+    else
+        meta = MT.MetadataT()
+        for kvp in metadata
+            meta = Base.ImmutableDict(meta, kvp)
+        end
+        metadata = meta
+    end
+    return metadata = MT.refreshed_metadata(metadata)
 end
 
 # Two-argument constructor (reactions/equations and time variable).
 # Calls the `make_ReactionSystem_internal`, which in turn calls the four-argument constructor.
 function ReactionSystem(rxs::Vector, iv = Catalyst.DEFAULT_IV; kwargs...)
-    make_ReactionSystem_internal(rxs, iv, Vector{Num}(), Vector{Num}(); kwargs...)
+    return make_ReactionSystem_internal(rxs, iv, [], []; kwargs...)
 end
 
-# One-argument constructor. Creates an emtoy `ReactionSystem` from a time independent variable only.
+# One-argument constructor. Creates an empty `ReactionSystem` from a time independent variable only.
 function ReactionSystem(iv; kwargs...)
-    ReactionSystem(Reaction[], iv, [], []; kwargs...)
+    return ReactionSystem(Reaction[], iv, [], []; kwargs...)
 end
 
-# Called internally (whether DSL-based or programmatic model creation is used). 
+# Called internally (whether DSL-based or programmatic model creation is used).
 # Creates a sorted reactions + equations vector, also ensuring reaction is first in this vector.
-# Extracts potential species, variables, and parameters from the input (if not provided as part of 
-# the model creation) and creates the corresponding vectors. 
+# Extracts potential species, variables, and parameters from the input (if not provided as part of
+# the model creation) and creates the corresponding vectors.
 # While species are ordered before variables in the unknowns vector, this ordering is not imposed here,
 # but carried out at a later stage.
-function make_ReactionSystem_internal(rxs_and_eqs::Vector, iv, us_in, ps_in;
-        spatial_ivs = nothing, continuous_events = [], discrete_events = [],
-        observed = [], kwargs...)
+function make_ReactionSystem_internal(
+        rxs_and_eqs::Vector, iv, us_in, ps_in, brownians = SymbolicT[];
+        poissonians = SymbolicT[], spatial_ivs = nothing, continuous_events = [],
+        discrete_events = [], tstops = [], observed = [], jumps = JumpType[], kwargs...
+    )
 
-    # Filters away any potential observables from `states` and `spcs`.
-    obs_vars = [obs_eq.lhs for obs_eq in observed]
-    us_in = filter(u -> !any(isequal(u, obs_var) for obs_var in obs_vars), us_in)
+    # Error if any observables have been declared a species or variable
+    obs_vars = Set(obs_eq.lhs for obs_eq in observed)
+    any(in(obs_vars), us_in) &&
+        error("Found an observable in the list of unknowns. This is not allowed.")
 
-    # Creates a combined iv vector (iv and sivs). This is used later in the function (so that 
+    # Creates a combined iv vector (iv and sivs). This is used later in the function (so that
     # independent variables can be excluded when encountered quantities are added to `us` and `ps`).
-    t = value(iv)
+    t = unwrap(iv)
     ivs = Set([t])
     if (spatial_ivs !== nothing)
-        for siv in (MT.scalarize(spatial_ivs))
-            push!(ivs, value(siv))
+        for siv in (spatial_ivs)
+            push!(ivs, unwrap(siv))
         end
     end
 
     # Initialises the new unknowns and parameter vectors.
-    # Preallocates the `vars` set, which is used by `findvars!`
-    us = OrderedSet{eltype(us_in)}(us_in)
-    ps = OrderedSet{eltype(ps_in)}(ps_in)
-    vars = OrderedSet()
+    us = OrderedSet{SymbolicT}(us_in)
+    ps = OrderedSet{SymbolicT}(ps_in)
+
+    # Splits equations for whole arrays into one equation per element before the unknowns are
+    # collected from them, so that only the elements they use become unknowns.
+    rxs_and_eqs = scalarize_equations(rxs_and_eqs)
 
     # Extracts the reactions and equations from the combined reactions + equations input vector.
     all(eq -> eq isa Union{Reaction, Equation}, rxs_and_eqs)
@@ -511,98 +738,237 @@ function make_ReactionSystem_internal(rxs_and_eqs::Vector, iv, us_in, ps_in;
     eqs = Equation[eq for eq in rxs_and_eqs if eq isa Equation]
 
     # Loops through all reactions, adding encountered quantities to the unknown and parameter vectors.
-    # Starts by looping through substrates + products only (so these are added to the vector first).
-    # Next, the other components of reactions (e.g. rates and stoichiometries) are added.
     for rx in rxs
-        for reactants in (rx.substrates, rx.products), spec in reactants
-            MT.isparameter(spec) ? push!(ps, spec) : push!(us, spec)
-        end
-    end
-    for rx in rxs
-        # Adds all quantities encountered in the reaction's rate.
-        findvars!(ps, us, rx.rate, ivs, vars)
-
-        # Extracts all quantities encountered within stoichiometries.
-        for stoichiometry in (rx.substoich, rx.prodstoich), sym in stoichiometry
-            (sym isa Symbolic) && findvars!(ps, us, sym, ivs, vars)
-        end
-
-        # Extract all quantities encountered in relevant `Reaction` metadata.
-        hasnoisescaling(rx) && findvars!(ps, us, getnoisescaling(rx), ivs, vars)
+        MT.collect_vars!(us, ps, rx, t)
     end
 
     # Extracts any species, variables, and parameters that occur in (non-reaction) equations.
     # Creates the new reactions + equations vector, `fulleqs` (sorted reactions first, equations next).
+    # System automatically extracts brownians from equations (variables with BROWNIAN type).
     if !isempty(eqs)
-        osys = ODESystem(eqs, iv; name = gensym())
-        fulleqs = CatalystEqType[rxs; equations(osys)]
-        union!(us, unknowns(osys))
-        union!(ps, parameters(osys))
+        sys = MT.System(eqs, iv; name = gensym())
+        fulleqs = CatalystEqType[rxs; equations(sys)]
+        union!(us, unknowns(sys))
+        union!(ps, parameters(sys))
+        union!(brownians, MT.brownians(sys))
+        union!(poissonians, MT.poissonians(sys))
     else
         fulleqs = rxs
     end
 
+    # get variables in subsystems with scope at this level
+    for ssys in get(kwargs, :systems, [])
+        MT.collect_scoped_vars!(us, ps, ssys, t)
+    end
+
     # Loops through all events, adding encountered quantities to the unknown and parameter vectors.
-    find_event_vars!(ps, us, continuous_events, ivs, vars)
-    find_event_vars!(ps, us, discrete_events, ivs, vars)
+    find_event_vars!(ps, us, continuous_events, t)
+    find_event_vars!(ps, us, discrete_events, t)
+
+    # Loops through all jumps, adding encountered quantities to the unknown and parameter vectors.
+    find_jump_vars!(ps, us, jumps, t)
+
+    # Loops through all tstop expressions, adding encountered quantities to the unknown and parameter vectors.
+    find_tstop_vars!(ps, us, tstops, t)
+
+    # Discover parameters/unknowns from observed equation RHS.
+    # Only process RHS to avoid adding observable LHS to unknowns (observables stay observables).
+    for eq in observed
+        MT.collect_vars!(us, ps, eq.rhs, t)
+    end
 
     # Converts the found unknowns and parameters to vectors.
     usv = collect(us)
-    psv = collect(ps)
 
-    # Passes the processed input into the next `ReactionSystem` call.    
-    ReactionSystem(fulleqs, t, usv, psv; spatial_ivs, continuous_events,
-        discrete_events, observed, kwargs...)
+    new_ps = OrderedSet{SymbolicT}()
+    for p in ps
+        if iscall(p) && operation(p) === getindex
+            par = arguments(p)[begin]
+            if MT.symbolic_has_known_size(par) &&
+                    all(par[i] in ps for i in eachindex(par))
+                push!(new_ps, par)
+            else
+                push!(new_ps, p)
+            end
+        else
+            push!(new_ps, p)
+        end
+    end
+    psv = collect(new_ps)
+
+    # Passes the processed input into the next `ReactionSystem` call.
+    # Note: brownians are passed as the 5th positional argument.
+    return ReactionSystem(
+        fulleqs, t, usv, psv, brownians; poissonians, spatial_ivs,
+        continuous_events, discrete_events, tstops, observed, jumps,
+        skip_scalarize_equations = true, kwargs...
+    )
 end
 
 ### Base Function Dispatches ###
 
-"""
-    ==(rn1::ReactionSystem, rn2::ReactionSystem)
+# Generic helper for comparing event vectors by content rather than identity.
+# Works around MTK issue #3907 where SymbolicContinuousCallback/SymbolicDiscreteCallback
+# don't support proper equality. Takes a matching function to compare individual events.
+function events_equal(evts1, evts2, match_fn)
+    length(evts1) != length(evts2) && return false
+    isempty(evts1) && return true
+    matched = falses(length(evts2))
+    for evt1 in evts1
+        idx = findfirst(j -> !matched[j] && match_fn(evt1, evts2[j]), eachindex(evts2))
+        isnothing(idx) && return false
+        matched[idx] = true
+    end
+    return true
+end
 
-Tests whether the underlying species, parameters and reactions are the same in
-the two [`ReactionSystem`](@ref)s. Requires the systems to have the same names
-too.
+# Compare two SymbolicAffects by their content. Handles `nothing` (e.g. for affect_neg).
+function symbolic_affect_matches(aff1, aff2)
+    (isnothing(aff1) && isnothing(aff2)) && return true
+    (isnothing(aff1) || isnothing(aff2)) && return false
+    return issetequal(aff1.affect, aff2.affect) && issetequal(aff1.discrete_parameters, aff2.discrete_parameters)
+end
 
-Notes:
-- *Does not* currently simplify rates, so a rate of `A^2+2*A+1` would be
-    considered different than `(A+1)^2`.
-- Does not include `defaults` in determining equality.
-"""
-function (==)(rn1::ReactionSystem, rn2::ReactionSystem)
-    isequivalent(rn1, rn2; ignorenames = false)
+# Compare two SymbolicContinuousCallbacks by their conditions and affects.
+function continuous_event_matches(evt1, evt2)
+    return issetequal(evt1.conditions, evt2.conditions) &&
+        symbolic_affect_matches(evt1.affect, evt2.affect) &&
+        symbolic_affect_matches(evt1.affect_neg, evt2.affect_neg)
+end
+
+# Compare two SymbolicDiscreteCallbacks by their conditions and affects.
+function discrete_event_matches(evt1, evt2)
+    return isequal(evt1.conditions, evt2.conditions) && symbolic_affect_matches(evt1.affect, evt2.affect)
+end
+
+# Convenience wrappers for continuous and discrete event comparison.
+continuous_events_equal(evts1, evts2) = events_equal(evts1, evts2, continuous_event_matches)
+discrete_events_equal(evts1, evts2) = events_equal(evts1, evts2, discrete_event_matches)
+
+function debug_comparer(fun, prop1, prop2, propname; debug = false)
+    if fun(prop1, prop2)
+        return true
+    else
+        debug && println(
+            "Comparison was false for property: ", propname,
+            "\n    Found: ", prop1, " vs ", prop2
+        )
+        return false
+    end
 end
 
 """
-    isequivalent(rn1::ReactionSystem, rn2::ReactionSystem; ignorenames = true)
+    isequivalent(rn1::ReactionSystem, rn2::ReactionSystem; ignorenames = true,
+        debug = false)
 
-Tests whether the underlying species, parameters and reactions are the same in
-the two [`ReactionSystem`](@ref)s. Ignores the names of the systems in testing
-equality.
+Tests whether the underlying species, parameters and reactions are the same in the two
+[`ReactionSystem`](@ref)s. Ignores the names of the systems in testing equality.
 
 Notes:
-- *Does not* currently simplify rates, so a rate of `A^2+2*A+1` would be
-    considered different than `(A+1)^2`.
-- Does not include `defaults` in determining equality.
+- This function is primarily intended for testing purposes and is considered internal. It
+    may change without a major release and does not guarantee true equality in notions that
+    others may want.
+- *Does not* currently simplify rates, so a rate of `A^2+2*A+1` would be considered
+    different than `(A+1)^2`.
+- `ignorenames = false` is used when checking equality of sub and parent systems.
+- Does not check that `parent` systems are the same.
+- Pass `debug = true` to print out the field that caused the two systems to be considered
+    different.
 """
-function isequivalent(rn1::ReactionSystem, rn2::ReactionSystem; ignorenames = true)
+function isequivalent(
+        rn1::ReactionSystem, rn2::ReactionSystem; ignorenames = true,
+        debug = false
+    )
+
+    # metadata type fields
     if !ignorenames
-        (nameof(rn1) == nameof(rn2)) || return false
+        debug_comparer(==, nameof(rn1), nameof(rn2), "name"; debug) || return false
+    end
+    debug_comparer(
+        ==, get_combinatoric_ratelaws(rn1), get_combinatoric_ratelaws(rn2),
+        "combinatoric_ratelaws"; debug
+    ) || return false
+    debug_comparer(==, MT.iscomplete(rn1), MT.iscomplete(rn2), "complete"; debug) ||
+        return false
+
+    # symbolic variables and parameters
+    debug_comparer(isequal, get_iv(rn1), get_iv(rn2), "ivs"; debug) || return false
+    debug_comparer(issetequal, get_sivs(rn1), get_sivs(rn2), "sivs"; debug) || return false
+    debug_comparer(issetequal, get_unknowns(rn1), get_unknowns(rn2), "unknowns"; debug) ||
+        return false
+    debug_comparer(issetequal, get_species(rn1), get_species(rn2), "species"; debug) ||
+        return false
+    debug_comparer(issetequal, get_ps(rn1), get_ps(rn2), "ps"; debug) || return false
+    debug_comparer(issetequal, MT.get_bindings(rn1), MT.get_bindings(rn2), "bindings"; debug) ||
+        return false
+    debug_comparer(
+        issetequal, MT.get_initial_conditions(rn1), MT.get_initial_conditions(rn2), "defaults"; debug
+    ) ||
+        return false
+
+    # equations and reactions
+    debug_comparer(
+        issetequal, MT.get_observed(rn1), MT.get_observed(rn2), "observed"; debug
+    ) ||
+        return false
+    debug_comparer(issetequal, get_eqs(rn1), get_eqs(rn2), "eqs"; debug) || return false
+    # Use custom event comparison functions to work around MTK issue #3907
+    debug_comparer(
+        continuous_events_equal, MT.get_continuous_events(rn1),
+        MT.get_continuous_events(rn2), "cevents"; debug
+    ) || return false
+    debug_comparer(
+        discrete_events_equal, MT.get_discrete_events(rn1),
+        MT.get_discrete_events(rn2), "devents"; debug
+    ) || return false
+    debug_comparer(issetequal, MT.get_tstops(rn1), MT.get_tstops(rn2), "tstops"; debug) ||
+        return false
+
+    # brownians, poissonians, and jumps
+    debug_comparer(issetequal, MT.get_brownians(rn1), MT.get_brownians(rn2), "brownians"; debug) ||
+        return false
+    debug_comparer(issetequal, MT.get_poissonians(rn1), MT.get_poissonians(rn2), "poissonians"; debug) ||
+        return false
+    debug_comparer(issetequal, MT.get_jumps(rn1), MT.get_jumps(rn2), "jumps"; debug) ||
+        return false
+
+    # coupled systems
+    if (length(get_systems(rn1)) != length(get_systems(rn2)))
+        debug && println("Systems have different numbers of subsystems.")
+        return false
+    end
+    # Use isequivalent recursively for subsystems instead of issetequal (which uses ==).
+    # This is needed because == on ReactionSystems uses object identity.
+    if !systems_are_equivalent(get_systems(rn1), get_systems(rn2); ignorenames, debug)
+        debug && println(
+            "Comparison was false for property: systems",
+            "\n    Found: ", get_systems(rn1), " vs ", get_systems(rn2)
+        )
+        return false
     end
 
-    (get_combinatoric_ratelaws(rn1) == get_combinatoric_ratelaws(rn2)) || return false
-    isequal(get_iv(rn1), get_iv(rn2)) || return false
-    issetequal(get_sivs(rn1), get_sivs(rn2)) || return false
-    issetequal(get_unknowns(rn1), get_unknowns(rn2)) || return false
-    issetequal(get_ps(rn1), get_ps(rn2)) || return false
-    issetequal(MT.get_observed(rn1), MT.get_observed(rn2)) || return false
-    issetequal(get_eqs(rn1), get_eqs(rn2)) || return false
+    return true
+end
 
-    # subsystems
-    (length(get_systems(rn1)) == length(get_systems(rn2))) || return false
-    issetequal(get_systems(rn1), get_systems(rn2)) || return false
-
-    true
+# Helper for isequivalent: checks if two collections of ReactionSystems are equivalent.
+# For each system in sys1, checks there's an equivalent one in sys2 (using isequivalent).
+function systems_are_equivalent(sys1, sys2; ignorenames = true, debug = false)
+    length(sys1) != length(sys2) && return false
+    isempty(sys1) && return true
+    matched = falses(length(sys2))
+    for s1 in sys1
+        found = false
+        for (j, s2) in enumerate(sys2)
+            matched[j] && continue  # already matched to another system
+            if isequivalent(s1, s2; ignorenames, debug)
+                matched[j] = true
+                found = true
+                break
+            end
+        end
+        !found && return false
+    end
+    return true
 end
 
 ### Basic `ReactionSystem`-specific Accessors ###
@@ -659,7 +1025,7 @@ during calls to `convert` of problem constructors.
 function combinatoric_ratelaws(sys::ReactionSystem)
     crl = get_combinatoric_ratelaws(sys)
     subsys = Iterators.filter(s -> s isa ReactionSystem, get_systems(sys))
-    mapreduce(combinatoric_ratelaws, |, subsys; init = crl)
+    return mapreduce(combinatoric_ratelaws, |, subsys; init = crl)
 end
 
 # Gets sub systems that are also reaction systems.
@@ -670,14 +1036,14 @@ function filter_nonrxsys(network)
     for sys in systems
         (sys isa ReactionSystem) && push!(rxsystems, sys)
     end
-    rxsystems
+    return rxsystems
 end
 
 # Special species but which take a set of states and names spaces them according to another
 # `ReactionSystem`.
 # Used by `species(network)`.
 function species(network::ReactionSystem, sts)
-    [MT.renamespace(network, st) for st in sts]
+    return [MT.renamespace(network, st) for st in sts]
 end
 
 """
@@ -689,13 +1055,13 @@ variables in the system and all subsystems, including non-`ReactionSystem` subsy
 `unknowns(network)`.
 
 Notes:
-- If `ModelingToolkit.get_systems(network)` is non-empty will allocate.
+- If `ModelingToolkitBase.get_systems(network)` is non-empty will allocate.
 """
 function species(network)
     sts = get_species(network)
     systems = filter_nonrxsys(network)
     isempty(systems) && return sts
-    unique([sts; reduce(vcat, map(sys -> species(sys, species(sys)), systems))])
+    return unique([sts; reduce(vcat, map(sys -> species(sys, species(sys)), systems))])
 end
 
 """
@@ -709,7 +1075,7 @@ function numspecies(network)
     for sys in get_systems(network)
         (sys isa ReactionSystem) && (numspcs += numspecies(sys))
     end
-    numspcs
+    return numspcs
 end
 
 """
@@ -722,7 +1088,7 @@ Notes:
 - Allocates a new array to store the non-species variables.
 """
 function nonspecies(network)
-    unknowns(network)[(numspecies(network) + 1):end]
+    return unknowns(network)[(numspecies(network) + 1):end]
 end
 
 """
@@ -736,7 +1102,7 @@ function speciesmap(network)
     if isempty(nps.speciesmap)
         nps.speciesmap = Dict(S => i for (i, S) in enumerate(species(network)))
     end
-    nps.speciesmap
+    return nps.speciesmap
 end
 
 # get the non-bc, independent unknown variables and independent species, preserving their
@@ -750,7 +1116,7 @@ function get_indep_sts(rs::ReactionSystem, remove_conserved = false)
     else
         filter(s -> !isbc(s), sts)
     end
-    indepsts, filter(isspecies, indepsts)
+    return indepsts, filter(isspecies, indepsts)
 end
 
 """
@@ -763,7 +1129,7 @@ function numparams(network)
     for sys in get_systems(network)
         nps += numparams(sys)
     end
-    nps
+    return nps
 end
 
 """
@@ -774,14 +1140,14 @@ parameters that appear within the system to their index within
 `parameters(network)`.
 """
 function paramsmap(network)
-    Dict(p => i for (i, p) in enumerate(parameters(network)))
+    return Dict(p => i for (i, p) in enumerate(parameters(network)))
 end
 
 # used in the next function (`reactions(network)`).
 function namespace_reactions(network::ReactionSystem)
     rxs = reactions(network)
     isempty(rxs) && return Reaction[]
-    map(rx -> namespace_equation(rx, network), rxs)
+    return map(rx -> namespace_equation(rx, network), rxs)
 end
 
 """
@@ -790,13 +1156,13 @@ end
 Given a [`ReactionSystem`](@ref), return a vector of all `Reactions` in the system.
 
 Notes:
-- If `ModelingToolkit.get_systems(network)` is not empty, will allocate.
+- If `ModelingToolkitBase.get_systems(network)` is not empty, will allocate.
 """
 function reactions(network)
     rxs = get_rxs(network)
     systems = filter_nonrxsys(network)
     isempty(systems) && (return rxs)
-    [rxs; reduce(vcat, namespace_reactions.(systems); init = Reaction[])]
+    return [rxs; reduce(vcat, namespace_reactions.(systems))]
 end
 
 """
@@ -810,7 +1176,17 @@ function numreactions(network)
     for sys in get_systems(network)
         (sys isa ReactionSystem) && (nr += numreactions(sys))
     end
-    nr
+    return nr
+end
+
+"""
+    has_nonreactions(network)
+
+Check if the given `network` has any non-reaction equations such as ODEs or algebraic
+equations.
+"""
+function has_nonreactions(network)
+    return numreactions(network) != length(equations(network))
 end
 
 """
@@ -822,7 +1198,7 @@ Notes:
 - Allocates a new array to store the non-species variables.
 """
 function nonreactions(network)
-    equations(network)[(numreactions(network) + 1):end]
+    return equations(network)[(numreactions(network) + 1):end]
 end
 
 """
@@ -832,21 +1208,20 @@ Given a [`ReactionSystem`](@ref), returns a vector of the symbolic reaction
 rates for each reaction.
 """
 function reactionrates(rn)
-    [r.rate for r in reactions(rn)]
+    return [r.rate for r in reactions(rn)]
 end
 
 """
     isspatial(rn::ReactionSystem)
 
-Returns whether `rn` has any spatial independent variables (i.e. is a spatial network).
+Return whether `rn` is a spatial reaction system.
+
+Returns `true` when `rn` has spatial independent variables, and `false`
+otherwise.
 """
 isspatial(rn::ReactionSystem) = !isempty(get_sivs(rn))
 
 ### ModelingToolkit Function Dispatches ###
-
-# Retrieves events.
-MT.get_continuous_events(sys::ReactionSystem) = getfield(sys, :continuous_events)
-# `MT.get_discrete_events(sys::ReactionSystem) = getfield(sys, :get_discrete_events)` should be added here.
 
 # need a custom equations since ReactionSystem.eqs are a mix of Reactions and Equations
 function MT.equations(sys::ReactionSystem)
@@ -854,9 +1229,10 @@ function MT.equations(sys::ReactionSystem)
     eqs = get_eqs(sys)
     systems = get_systems(sys)
     if !isempty(systems)
-        eqs = CatalystEqType[eqs;
-                             reduce(vcat, MT.namespace_equations.(systems, (ivs,));
-                                 init = Any[])]
+        eqs = CatalystEqType[
+            eqs;
+            reduce(vcat, MT.namespace_equations.(systems))
+        ]
         return sort!(eqs; by = eqsortby)
     end
     return eqs
@@ -873,6 +1249,24 @@ function MT.unknowns(sys::ReactionSystem)
     return sts
 end
 
+function MT.complete(sys::ReactionSystem; flatten = true, kwargs...)
+    newunknowns = OrderedSet{SymbolicT}()
+    newparams = OrderedSet{SymbolicT}()
+    iv = get_iv(sys)
+    MT.collect_scoped_vars!(newunknowns, newparams, sys, iv; depth = -1)
+    # don't update unknowns to not disturb `mtkcompile` order
+    # `GlobalScope`d unknowns will be picked up and added there
+    @set! sys.ps = unique!(vcat(get_ps(sys), collect(newparams)))
+    if flatten
+        newsys = Catalyst.flatten(sys)
+        if MT.has_parent(newsys) && MT.get_parent(sys) === nothing
+            @set! newsys.parent = complete(sys; split = false, flatten = false)
+        end
+        sys = newsys
+    end
+    return isdefined(sys, :complete) ? (@set! sys.complete = true) : sys
+end
+
 ### Network Matrix Representations ###
 
 """
@@ -886,8 +1280,10 @@ Note:
 - Note that constant species are not considered substrates, but just components that modify
   the associated rate law.
 """
-function substoichmat(::Type{SparseMatrixCSC{T, Int}},
-        rn::ReactionSystem) where {T <: Number}
+function substoichmat(
+        ::Type{SparseMatrixCSC{T, Int}},
+        rn::ReactionSystem
+    ) where {T <: Number}
     Is = Int[]
     Js = Int[]
     Vs = T[]
@@ -901,7 +1297,7 @@ function substoichmat(::Type{SparseMatrixCSC{T, Int}},
             push!(Vs, stoich[i])
         end
     end
-    sparse(Is, Js, Vs, numspecies(rn), numreactions(rn))
+    return sparse(Is, Js, Vs, numspecies(rn), numreactions(rn))
 end
 
 function substoichmat(::Type{Matrix{T}}, rn::ReactionSystem) where {T <: Number}
@@ -914,7 +1310,7 @@ function substoichmat(::Type{Matrix{T}}, rn::ReactionSystem) where {T <: Number}
             smat[smap[sub], k] = stoich[i]
         end
     end
-    smat
+    return smat
 end
 
 function substoichmat(rn::ReactionSystem; sparse::Bool = false)
@@ -922,7 +1318,7 @@ function substoichmat(rn::ReactionSystem; sparse::Bool = false)
     T = reduce(promote_type, eltype(rx.substoich) for rx in reactions(rn))
     (T == Any) &&
         error("Stoichiometry matrices with symbolic stoichiometry are not supported")
-    sparse ? substoichmat(SparseMatrixCSC{T, Int}, rn) : substoichmat(Matrix{T}, rn)
+    return sparse ? substoichmat(SparseMatrixCSC{T, Int}, rn) : substoichmat(Matrix{T}, rn)
 end
 
 """
@@ -936,8 +1332,10 @@ Note:
 - Note that constant species are not treated as products, but just components that modify
   the associated rate law.
 """
-function prodstoichmat(::Type{SparseMatrixCSC{T, Int}},
-        rn::ReactionSystem) where {T <: Number}
+function prodstoichmat(
+        ::Type{SparseMatrixCSC{T, Int}},
+        rn::ReactionSystem
+    ) where {T <: Number}
     Is = Int[]
     Js = Int[]
     Vs = T[]
@@ -951,7 +1349,7 @@ function prodstoichmat(::Type{SparseMatrixCSC{T, Int}},
             push!(Vs, stoich[i])
         end
     end
-    sparse(Is, Js, Vs, numspecies(rn), numreactions(rn))
+    return sparse(Is, Js, Vs, numspecies(rn), numreactions(rn))
 end
 
 function prodstoichmat(::Type{Matrix{T}}, rn::ReactionSystem) where {T <: Number}
@@ -964,7 +1362,7 @@ function prodstoichmat(::Type{Matrix{T}}, rn::ReactionSystem) where {T <: Number
             pmat[smap[prod], k] = stoich[i]
         end
     end
-    pmat
+    return pmat
 end
 
 function prodstoichmat(rn::ReactionSystem; sparse = false)
@@ -974,7 +1372,7 @@ function prodstoichmat(rn::ReactionSystem; sparse = false)
     T = reduce(promote_type, eltype(rx.prodstoich) for rx in reactions(rn))
     (T == Any) &&
         error("Stoichiometry matrices with symbolic stoichiometry are not supported")
-    sparse ? prodstoichmat(SparseMatrixCSC{T, Int}, rn) : prodstoichmat(Matrix{T}, rn)
+    return sparse ? prodstoichmat(SparseMatrixCSC{T, Int}, rn) : prodstoichmat(Matrix{T}, rn)
 end
 
 # Used in `netstoichmat` function.
@@ -992,8 +1390,10 @@ Notes:
 - Note that constant species are not treated as reactants, but just components that modify
   the associated rate law. As such they do not contribute to the net stoichiometry matrix.
 """
-function netstoichmat(::Type{SparseMatrixCSC{T, Int}},
-        rn::ReactionSystem) where {T <: Number}
+function netstoichmat(
+        ::Type{SparseMatrixCSC{T, Int}},
+        rn::ReactionSystem
+    ) where {T <: Number}
     Is = Int[]
     Js = Int[]
     Vs = Vector{T}()
@@ -1006,7 +1406,7 @@ function netstoichmat(::Type{SparseMatrixCSC{T, Int}},
             push!(Vs, coef)
         end
     end
-    sparse(Is, Js, Vs, numspecies(rn), numreactions(rn))
+    return sparse(Is, Js, Vs, numspecies(rn), numreactions(rn))
 end
 
 function netstoichmat(::Type{Matrix{T}}, rn::ReactionSystem) where {T <: Number}
@@ -1018,7 +1418,7 @@ function netstoichmat(::Type{Matrix{T}}, rn::ReactionSystem) where {T <: Number}
             nmat[smap[spec], k] = coef
         end
     end
-    nmat
+    return nmat
 end
 
 function netstoichmat(rn::ReactionSystem; sparse = false)
@@ -1047,99 +1447,19 @@ function netstoichmat(rn::ReactionSystem; sparse = false)
         nps.netstoichmat = nsmat
     end
 
-    nsmat
+    return nsmat
 end
 
 ### General `ReactionSystem`-specific Functions ###
 
-# Checks if the `ReactionSystem` structure have been updated without also updating the 
-# `reactionsystem_fields` constant. If this is the case, returns `false`. This is used in 
+# Checks if the `ReactionSystem` structure have been updated without also updating the
+# `reactionsystem_fields` constant. If this is the case, returns `false`. This is used in
 # certain functionalities which would break if the `ReactionSystem` structure is updated without
 # also updating these functionalities.
 function reactionsystem_uptodate_check()
-    if fieldnames(ReactionSystem) != reactionsystem_fields
+    return if fieldnames(ReactionSystem) != reactionsystem_fields
         @warn "The `ReactionSystem` structure have been modified without this being taken into account in the functionality you are attempting to use. Please report this at https://github.com/SciML/Catalyst.jl/issues. Proceed with caution, as there might be errors in whichever functionality you are attempting to use."
     end
-end
-
-# used in the `__unpacksys` function.
-function __unpacksys(rn)
-    ex = :(begin end)
-    for key in keys(get_var_to_name(rn))
-        var = MT.getproperty(rn, key, namespace = false)
-        push!(ex.args, :($key = $var))
-    end
-    ex
-end
-
-"""
-    @unpacksys sys::ModelingToolkit.AbstractSystem
-
-Loads all species, variables, parameters, and observables defined in `sys` as
-variables within the calling module.
-
-For example,
-```julia
-sir = @reaction_network SIR begin
-    β, S + I --> 2I
-    ν, I --> R
-end
-@unpacksys sir
-```
-will load the symbolic variables, `S`, `I`, `R`, `ν` and `β`.
-
-Notes:
-- Can not be used to load species, variables, or parameters of subsystems or
-  constraints. Either call `@unpacksys` on those systems directly, or
-  [`flatten`](@ref) to collate them into one system before calling.
-- Note that this places symbolic variables within the calling module's scope, so
-  calling from a function defined in a script or the REPL will still result in
-  the symbolic variables being defined in the `Main` module.
-"""
-macro unpacksys(rn)
-    quote
-        ex = Catalyst.__unpacksys($(esc(rn)))
-        Base.eval($(__module__), ex)
-    end
-end
-
-"""
-    setdefaults!(rn, newdefs)
-
-Sets the default (initial) values of parameters and species in the
-`ReactionSystem`, `rn`.
-
-For example,
-```julia
-sir = @reaction_network SIR begin
-    β, S + I --> 2I
-    ν, I --> R
-end
-setdefaults!(sir, [:S => 999.0, :I => 1.0, :R => 1.0, :β => 1e-4, :ν => .01])
-
-# or
-t = default_t()
-@parameter β ν
-@species S(t) I(t) R(t)
-setdefaults!(sir, [S => 999.0, I => 1.0, R => 0.0, β => 1e-4, ν => .01])
-```
-gives initial/default values to each of `S`, `I` and `β`
-
-Notes:
-- Can not be used to set default values for species, variables or parameters of
-  subsystems or constraint systems. Either set defaults for those systems
-  directly, or [`flatten`](@ref) to collate them into one system before setting
-  defaults.
-- Defaults can be specified in any iterable container of symbols to value pairs
-  or symbolics to value pairs.
-"""
-function setdefaults!(rn, newdefs)
-    defs = eltype(newdefs) <: Pair{Symbol} ? symmap_to_varmap(rn, newdefs) : newdefs
-    rndefs = MT.get_defaults(rn)
-    for (var, val) in defs
-        rndefs[value(var)] = value(val)
-    end
-    nothing
 end
 
 """
@@ -1150,7 +1470,14 @@ properties need to be recalculated for some reason.
 """
 function reset_networkproperties!(rn::ReactionSystem)
     reset!(get_networkproperties(rn))
-    nothing
+    return nothing
+end
+
+# Returns `rn` with a new, empty cache of network properties. A system copied with `@set!`
+# otherwise shares the original's cache, so computing or resetting the properties of one would
+# change those of the other (#1626).
+function with_new_networkproperties(rn::ReactionSystem)
+    return @set rn.networkproperties = typeof(get_networkproperties(rn))()
 end
 
 """
@@ -1195,7 +1522,7 @@ end
 See documentation for [`dependents`](@ref).
 """
 function dependants(rx, network)
-    dependents(rx, network)
+    return dependents(rx, network)
 end
 
 """
@@ -1217,7 +1544,7 @@ isautonomous(rs2) # Returns `false`.
 """
 function isautonomous(rs::ReactionSystem)
     # Get all variables occurring in reactions and equations.
-    vars = Set()
+    vars = Set{SymbolicT}()
     for eq in equations(rs)
         (eq isa Reaction) ? get_variables!(vars, eq.rate) : get_variables!(vars, eq)
     end
@@ -1231,7 +1558,7 @@ end
 ### `ReactionSystem` Remaking ###
 
 """
-    remake_ReactionSystem_internal(rs::ReactionSystem; 
+    remake_ReactionSystem_internal(rs::ReactionSystem;
         default_reaction_metadata::Vector{Pair{Symbol, T}} = Vector{Pair{Symbol, Any}}()) where {T}
 
 Takes a `ReactionSystem` and remakes it, returning a modified `ReactionSystem`. Modifications depend
@@ -1252,9 +1579,9 @@ end
 
 # For a `ReactionSystem`, updates all `Reaction`'s default metadata.
 function set_default_metadata(rs::ReactionSystem; default_reaction_metadata = [])
-    # Updates reaction metadata for for reactions in this specific system.
+    # Updates reaction metadata for reactions in this specific system.
     function eqtransform(eq)
-        eq isa Reaction ? set_default_metadata(eq, default_reaction_metadata) : eq
+        return eq isa Reaction ? set_default_metadata(eq, default_reaction_metadata) : eq
     end
     updated_equations = map(eqtransform, get_eqs(rs))
     @set! rs.eqs = updated_equations
@@ -1264,14 +1591,15 @@ function set_default_metadata(rs::ReactionSystem; default_reaction_metadata = []
     # Currently, `noise_scaling` is the only relevant metadata supported this way.
     drm_dict = Dict(default_reaction_metadata)
     if haskey(drm_dict, :noise_scaling)
-        # Finds parameters, species, and variables in the noise scaling term.       
+        # Finds parameters, species, and variables in the noise scaling term.
         ns_expr = drm_dict[:noise_scaling]
-        ns_syms = [Symbolics.unwrap(sym) for sym in get_variables(ns_expr)]
-        ns_ps = Iterators.filter(ModelingToolkit.isparameter, ns_syms)
+        ns_syms = [unwrap(sym) for sym in get_variables(ns_expr)]
+        ns_ps = Iterators.filter(MT.isparameter, ns_syms)
         ns_sps = Iterators.filter(Catalyst.isspecies, ns_syms)
         ns_vs = Iterators.filter(
             sym -> !Catalyst.isspecies(sym) &&
-                !ModelingToolkit.isparameter(sym), ns_syms)
+                !MT.isparameter(sym), ns_syms
+        )
         # Adds parameters, species, and variables to the `ReactionSystem`.
         @set! rs.ps = union(get_ps(rs), ns_ps)
         sps_new = union(get_species(rs), ns_sps)
@@ -1294,7 +1622,8 @@ end
 # For a `Reaction`, adds missing default metadata values. Equations are passed back unmodified.
 function set_default_metadata(rx::Reaction, default_metadata)
     missing_metadata = filter(
-        md -> !in(md[1], entry[1] for entry in rx.metadata), default_metadata)
+        md -> !in(md[1], entry[1] for entry in rx.metadata), default_metadata
+    )
     updated_metadata = vcat(rx.metadata, missing_metadata)
     updated_metadata = convert(Vector{Pair{Symbol, Any}}, updated_metadata)
     return @set rx.metadata = updated_metadata
@@ -1314,7 +1643,8 @@ Arguments:
 """
 function set_default_noise_scaling(rs::ReactionSystem, noise_scaling)
     return remake_ReactionSystem_internal(
-        rs, default_reaction_metadata = [:noise_scaling => noise_scaling])
+        rs, default_reaction_metadata = [:noise_scaling => noise_scaling]
+    )
 end
 
 ### ReactionSystem Composing & Hierarchical Modelling ###
@@ -1326,26 +1656,16 @@ Construct an empty [`ReactionSystem`](@ref). `iv` is the independent variable,
 usually time, and `name` is the name to give the `ReactionSystem`.
 """
 function make_empty_network(; iv = DEFAULT_IV, name = gensym(:ReactionSystem))
-    ReactionSystem(Reaction[], iv, [], []; name = name)
+    return ReactionSystem(Reaction[], iv, SymbolicT[], SymbolicT[]; name = name)
 end
 
-# A helper function used in `flatten`.
-function getsubsystypes!(typeset::Set{Type}, sys::T) where {T <: MT.AbstractSystem}
-    push!(typeset, T)
-    for subsys in get_systems(sys)
-        getsubsystypes!(typeset, subsys)
-    end
-    typeset
-end
-
-function getsubsystypes(sys)
-    typeset = Set{Type}()
-    getsubsystypes!(typeset, sys)
-    typeset
-end
+# Checks if a system is an allowed subsystem.
+# Only ReactionSystems are allowed as subsystems of ReactionSystems.
+is_allowed_subsystem(sys::ReactionSystem) = true
+is_allowed_subsystem(sys::MT.AbstractSystem) = false
 
 """
-    Catalyst.flatten(rs::ReactionSystem)
+    ModelingToolkitBase.flatten(rs::ReactionSystem)
 
 Merges all subsystems of the given [`ReactionSystem`](@ref) up into `rs`.
 
@@ -1354,8 +1674,7 @@ Notes:
 - All `Reaction`s within subsystems are namespaced and merged into the list of `Reactions`
   of `rs`. The merged list is then available as `reactions(rs)`.
 - All algebraic and differential equations are merged in the equations of `rs`.
-- Currently only `ReactionSystem`s, `NonlinearSystem`s and `ODESystem`s are supported as
-  sub-systems when flattening.
+- Only `ReactionSystem`s are supported as subsystems when flattening.
 - `rs.networkproperties` is reset upon flattening.
 - The default value of `combinatoric_ratelaws` will be the logical or of all
   `ReactionSystem`s.
@@ -1363,45 +1682,102 @@ Notes:
 function MT.flatten(rs::ReactionSystem; name = nameof(rs))
     isempty(get_systems(rs)) && return rs
 
-    # right now only NonlinearSystems and ODESystems can be handled as subsystems
-    subsys_types = getsubsystypes(rs)
-    allowed_types = (ReactionSystem, NonlinearSystem, ODESystem)
-    all(T -> any(T .<: allowed_types), subsys_types) ||
-        error("flattening is currently only supported for subsystems mixing ReactionSystems, NonlinearSystems and ODESystems.")
+    # Only ReactionSystems are allowed as subsystems
+    isnothing(get_systems(rs)) || all(is_allowed_subsystem, get_systems(rs)) ||
+        error("flattening is only supported for ReactionSystem subsystems. Use `extend` or `compose` only with other ReactionSystems.")
 
-    ReactionSystem(equations(rs), get_iv(rs), unknowns(rs), parameters(rs);
+    # Note: brownians are 5th positional arg; poissonians and jumps are kwargs.
+    # MT.brownians(rs), MT.poissonians(rs), and MT.jumps(rs) are recursive accessors
+    # that collect from all subsystems.
+    return ReactionSystem(
+        equations(rs), get_iv(rs), unknowns(rs), parameters(rs), MT.brownians(rs);
+        poissonians = MT.poissonians(rs),
+        jumps = MT.jumps(rs),
         observed = MT.observed(rs),
         name,
-        defaults = MT.defaults(rs),
+        initial_conditions = MT.initial_conditions(rs),
         checks = false,
         combinatoric_ratelaws = combinatoric_ratelaws(rs),
         balanced_bc_check = false,
         spatial_ivs = get_sivs(rs),
         continuous_events = MT.continuous_events(rs),
-        discrete_events = MT.discrete_events(rs))
+        discrete_events = MT.discrete_events(rs),
+        tstops = MT.symbolic_tstops(rs),
+        metadata = MT.get_metadata(rs)
+    )
+end
+
+function complete_check(sys, method)
+    if MT.iscomplete(sys)
+        error("$method with one or more `ReactionSystem`s requires systems to not be marked complete, but system: $(MT.get_name(sys)) is marked complete.")
+    end
+    return nothing
 end
 
 """
-    ModelingToolkit.extend(sys::AbstractSystem, rs::ReactionSystem; name::Symbol=nameof(sys))
+    ModelingToolkitBase.compose(sys::ReactionSystem, systems::AbstractArray; name = nameof(sys))
 
-Extends the indicated [`ReactionSystem`](@ref) with another `AbstractSystem`.
+Compose the indicated [`ReactionSystem`](@ref) with one or more `ReactionSystem`s.
 
 Notes:
-- The `AbstractSystem` being added in must be an `ODESystem`, `NonlinearSystem`,
-  or `ReactionSystem` currently.
+- Only `ReactionSystem`s can be composed with a `ReactionSystem`.
+- Returns a new `ReactionSystem` and does not modify `sys`.
+- By default, the new `ReactionSystem` will have the same name as `sys`.
+- Brownians and jumps from subsystems are collected at flatten time via recursive accessors.
+"""
+function MT.compose(sys::ReactionSystem, systems::AbstractArray; name = nameof(sys))
+    complete_check(sys, "MT.compose")
+    foreach(s -> complete_check(s, "MT.compose"), systems)
+
+    # Validate that all systems are ReactionSystems
+    for s in systems
+        s isa ReactionSystem || error("ReactionSystems can only be composed with other ReactionSystems. Got $(typeof(s)).")
+    end
+
+    nsys = length(systems)
+    nsys == 0 && return sys
+    @set! sys.name = name
+    @set! sys.systems = [get_systems(sys); systems]
+    newunknowns = OrderedSet{SymbolicT}()
+    newparams = OrderedSet{SymbolicT}()
+    iv = has_iv(sys) ? get_iv(sys) : nothing
+    for ssys in systems
+        MT.collect_scoped_vars!(newunknowns, newparams, ssys, iv)
+    end
+
+    if !isempty(newunknowns)
+        @set! sys.unknowns = union(get_unknowns(sys), newunknowns)
+        sort!(get_unknowns(sys), by = !isspecies)
+        @set! sys.species = filter(isspecies, get_unknowns(sys))
+    end
+
+    if !isempty(newparams)
+        @set! sys.ps = union(get_ps(sys), newparams)
+    end
+
+    return sys
+end
+
+"""
+    ModelingToolkitBase.extend(sys::ReactionSystem, rs::ReactionSystem; name::Symbol=nameof(sys))
+
+Extends the indicated [`ReactionSystem`](@ref) with another `ReactionSystem`.
+
+Notes:
+- Only `ReactionSystem`s can be used to extend a `ReactionSystem`.
 - Returns a new `ReactionSystem` and does not modify `rs`.
 - By default, the new `ReactionSystem` will have the same name as `sys`.
 """
-function ModelingToolkit.extend(sys::MT.AbstractSystem, rs::ReactionSystem;
-        name::Symbol = nameof(sys))
-    any(T -> sys isa T, (ReactionSystem, ODESystem, NonlinearSystem)) ||
-        error("ReactionSystems can only be extended with ReactionSystems, ODESystems and NonlinearSystems currently. Received a $(typeof(sys)) system.")
+function MT.extend(
+        sys::ReactionSystem, rs::ReactionSystem;
+        name::Symbol = nameof(sys)
+    )
+    complete_check(sys, "MT.extend")
+    complete_check(rs, "MT.extend")
 
     t = get_iv(rs)
-    if MT.has_iv(sys)
-        isequal(get_iv(sys), t) ||
-            error("Extending ReactionSystem with iv, $(get_iv(rs)), with a system with iv, $(get_iv(sys)), this is not supported. Please ensure the `ivs` are the same.")
-    end
+    isequal(get_iv(sys), t) ||
+        error("Extending ReactionSystem with iv, $(get_iv(rs)), with a system with iv, $(get_iv(sys)), this is not supported. Please ensure the `ivs` are the same.")
 
     # generic system properties
     eqs = union(get_eqs(rs), get_eqs(sys))
@@ -1409,93 +1785,190 @@ function ModelingToolkit.extend(sys::MT.AbstractSystem, rs::ReactionSystem;
     ps = union(get_ps(rs), get_ps(sys))
     obs = union(get_observed(rs), get_observed(sys))
     syss = union(get_systems(rs), get_systems(sys))
-    defs = merge(get_defaults(rs), get_defaults(sys)) # prefer `sys`
+    defs = merge(MT.get_initial_conditions(rs), MT.get_initial_conditions(sys)) # prefer `sys`
     continuous_events = union(MT.get_continuous_events(rs), MT.get_continuous_events(sys))
     discrete_events = union(MT.get_discrete_events(rs), MT.get_discrete_events(sys))
+    tstops = vcat(MT.get_tstops(rs), MT.get_tstops(sys))
 
     # ReactionSystem specific properties
-    if sys isa ReactionSystem
-        combinatoric_ratelaws = Catalyst.get_combinatoric_ratelaws(sys) |
-                                Catalyst.get_combinatoric_ratelaws(rs)
-        sivs = union(get_sivs(sys), get_sivs(rs))
-    else
-        combinatoric_ratelaws = Catalyst.get_combinatoric_ratelaws(rs)
-        sysivs = MT.has_ivs(sys) ? filter(!isequal(t), independent_variables(sys)) :
-                 Vector{typeof(t)}()
-        sivs = (length(sysivs) > 0) ? union(get_sivs(rs), sysivs) : get_sivs(rs)
-    end
+    combinatoric_ratelaws = Catalyst.get_combinatoric_ratelaws(sys) |
+        Catalyst.get_combinatoric_ratelaws(rs)
+    sivs = union(get_sivs(sys), get_sivs(rs))
 
-    ReactionSystem(eqs, t, sts, ps;
+    # Union brownians, poissonians, and jumps from both systems
+    new_brownians = union(MT.get_brownians(rs), MT.get_brownians(sys))
+    new_poissonians = union(MT.get_poissonians(rs), MT.get_poissonians(sys))
+    new_jumps = union(MT.get_jumps(rs), MT.get_jumps(sys))
+
+    return ReactionSystem(
+        eqs, t, sts, ps, collect(new_brownians);
+        poissonians = collect(new_poissonians),
+        jumps = collect(new_jumps),
         observed = obs,
         systems = syss,
         name,
-        defaults = defs,
+        initial_conditions = defs,
         checks = false,
         combinatoric_ratelaws,
         balanced_bc_check = false,
         spatial_ivs = sivs,
         continuous_events,
-        discrete_events)
+        discrete_events,
+        tstops
+    )
 end
 
 ### Units Handling ###
 
 """
-    validate(rs::ReactionSystem, info::String="")
+    validate_units(rs::ReactionSystem; info::String="", warn::Bool = true)
 
-Check that all species in the [`ReactionSystem`](@ref) have the same units, and
-that the rate laws of all reactions reduce to units of (species units) / (time
-units).
+Check that all species in the [`ReactionSystem`](@ref) have the same units, and that the
+rate laws of all reactions reduce to units of (species units) / (time units). Also validates
+unit consistency of non-reaction equations, and of user-provided `ConstantRateJump`s and
+`VariableRateJump`s (rates must have units of inverse time, and each affect equation must
+be unit consistent).
+
+Uses `catalyst_get_unit` for SymbolicDimensions-preserving unit inference, avoiding
+the floating-point precision loss that occurs with MTKBase's `get_unit` when using non-SI
+units like M or μM.
 
 Notes:
-- Does not check subsystems, constraint equations, or non-species variables.
+- Correctly handles `only_use_rate=true` reactions (does not multiply substrate units into
+  the rate).
+- Assumes reaction-local rate-expression checks (e.g. additive-term consistency) were already
+  performed on each `Reaction` (for example via `unit_checks = true` at `Reaction`
+  construction time, or by calling `validate_units(rx)` separately).
+- If all species/time/parameters are unitless, reaction-rate dimensional checks are skipped.
+  This mode assumes rate/equation expressions do not include literal dimensional quantities
+  (for example `us"..."` constants), which are currently unsupported model inputs.
+- Does not check subsystems, use `flatten(rs)` and then call `validate_units` on the
+  flattened system if you want to check the full composed system.
+- Does not require that non-species variables have consistent units (outside of the
+  equations in which they appear).
+- Does not handle events or user-provided `MassActionJump`s.
 """
-function validate(rs::ReactionSystem, info::String = "")
-    specs = get_species(rs)
-
-    # if there are no species we don't check units on the system
-    isempty(specs) && return true
-
-    specunits = get_unit(specs[1])
-    validated = true
-    for spec in specs
-        if get_unit(spec) != specunits
-            validated = false
-            @warn(string("Species are expected to have units of ", specunits,
-                " however, species ", spec, " has units ", get_unit(spec), "."))
-        end
-    end
-    timeunits = get_unit(get_iv(rs))
-
-    # no units for species, time or parameters then assume validated
-    if (specunits in (MT.unitless, nothing)) && (timeunits in (MT.unitless, nothing))
-        all(u == 1.0 for u in ModelingToolkit.get_unit(get_ps(rs))) && return true
-    end
-
-    rateunits = specunits / timeunits
-    for rx in get_rxs(rs)
-        rxunits = get_unit(rx.rate)
-        for (i, sub) in enumerate(rx.substrates)
-            rxunits *= get_unit(sub)^rx.substoich[i]
-        end
-
-        # Checks that the reaction's combined units is correct, if not, throws a warning.
-        # Needs additional checks because for cases: (1.0^n) and (1.0^n1)*(1.0^n2).
-        # These are not considered (be default) considered equal to `1.0` for unitless reactions.
-        isequal(rxunits, rateunits) && continue
-        if iscall(rxunits)
-            unitless_exp(rxunits) && continue
-            (operation(rxunits) == *) &&
-                all(unitless_exp(arg) for arg in arguments(rxunits)) && continue
-        end
-        validated = false
-        @warn(string(
-            "Reaction rate laws are expected to have units of ", rateunits, " however, ",
-            rx, " has units of ", rxunits, "."))
-    end
-
-    validated
+function validate_units(rs::ReactionSystem; info::String = "", warn::Bool = true)
+    report = unit_validation_report(rs; info)
+    warn && _warn_unit_issues(report.issues)
+    return report.valid
 end
 
-# Checks if a unit consist of exponents with base 1 (and is this unitless).
-unitless_exp(u) = iscall(u) && (operation(u) == ^) && (arguments(u)[1] == 1)
+"""
+    unit_validation_report(rs::ReactionSystem; info::String = "")
+
+Run unit validation on a [`ReactionSystem`](@ref) and return a
+[`UnitValidationReport`](@ref) containing both overall validity and structured
+issue diagnostics.
+"""
+function unit_validation_report(rs::ReactionSystem; info::String = "")
+    # Unit checks are not yet supported for spatial systems (multiple IVs).
+    if !isempty(get_sivs(rs))
+        return UnitValidationReport(true, UnitValidationIssue[])
+    end
+
+    specs = get_species(rs)
+    issues = UnitValidationIssue[]
+    validated = true
+
+    # Checks species and reaction rates if species are present.
+    if !isempty(specs)
+        specunits = catalyst_get_unit(specs[1])
+        for spec in specs
+            su = catalyst_get_unit(spec)
+            if !_units_match(su, specunits)
+                validated = false
+                push!(
+                    issues, UnitValidationIssue(
+                        :species_unit_mismatch, string(spec),
+                        specunits, su, "Species unit mismatch"
+                    )
+                )
+            end
+        end
+        timeunits = catalyst_get_unit(get_iv(rs))
+
+        # no units for species, time, or parameters → skip reaction-rate validation
+        # but continue to check explicit equations.
+        check_reaction_rates = true
+        if _is_unitless(specunits) && _is_unitless(timeunits)
+            check_reaction_rates = !all(_is_unitless(catalyst_get_unit(p)) for p in get_ps(rs))
+        end
+
+        if check_reaction_rates
+            rateunits = specunits / timeunits
+
+            # Check reaction rate units
+            for rx in get_rxs(rs)
+                # Symbolic stoichiometry cannot be used in dimensional analysis.
+                if !rx.only_use_rate && any(s -> !(s isa Number), rx.substoich)
+                    validated = false
+                    push!(
+                        issues, UnitValidationIssue(
+                            :symbolic_stoichiometry,
+                            string(rx), nothing, nothing,
+                            "Symbolic stoichiometry is not supported for unit validation"
+                        )
+                    )
+                    continue
+                end
+                # Symbolic exponents on unitful bases have indeterminate units.
+                if _has_symbolic_unitful_pow(rx.rate)
+                    validated = false
+                    push!(
+                        issues, UnitValidationIssue(
+                            :symbolic_exponent,
+                            string(rx), nothing, nothing,
+                            "Symbolic exponent on unitful base is not supported for unit validation"
+                        )
+                    )
+                    continue
+                end
+                rxunits = catalyst_get_unit(rx.rate)
+                if !rx.only_use_rate
+                    for (i, sub) in enumerate(rx.substrates)
+                        rxunits *= catalyst_get_unit(sub)^rx.substoich[i]
+                    end
+                end
+                if !_units_match(rxunits, rateunits)
+                    validated = false
+                    push!(
+                        issues, UnitValidationIssue(
+                            :reaction_rate_unit_mismatch,
+                            string(rx), rateunits, rxunits, "Reaction rate unit mismatch"
+                        )
+                    )
+                end
+            end
+        end
+    end
+
+    # Check non-reaction equation units. Noise variables (brownians/poissonians)
+    # get effective units via _build_noise_units: brownians → time^(-1/2),
+    # poissonians → rate parameter units.
+    noise_units = _build_noise_units(rs)
+    for eq in get_eqs(rs)
+        (eq isa Reaction) && continue
+        validated &= _validate_equation(eq; noise_units, issues, warn = false)
+    end
+
+    timeunit = catalyst_get_unit(get_iv(rs))
+    for jump in MT.get_jumps(rs)
+        (jump isa MassActionJump) && continue
+        validated &= _validate_jump(jump, timeunit; noise_units, issues, warn = false)
+    end
+
+    return UnitValidationReport(validated, issues)
+end
+
+"""
+    assert_valid_units(rs::ReactionSystem; info::String = "")
+
+Run strict unit validation on a [`ReactionSystem`](@ref). Throws
+[`UnitValidationError`](@ref) if any unit inconsistency is detected.
+"""
+function assert_valid_units(rs::ReactionSystem; info::String = "")
+    report = unit_validation_report(rs; info)
+    report.valid || throw(UnitValidationError(report, info))
+    return nothing
+end

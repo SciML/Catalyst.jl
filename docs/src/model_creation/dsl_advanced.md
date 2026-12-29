@@ -1,4 +1,21 @@
 # [The Catalyst DSL - Advanced Features and Options](@id dsl_advanced_options)
+```@raw html
+<details><summary><strong>Environment setup and package installation</strong></summary>
+```
+The following code sets up an environment for running the code on this page.
+```julia
+using Pkg
+Pkg.activate(; temp = true) # Creates a temporary environment, which is deleted when the Julia session ends.
+Pkg.add("Catalyst")
+Pkg.add("Latexify")
+Pkg.add("OrdinaryDiffEq")
+Pkg.add("Plots")
+```
+```@raw html
+</details>
+```
+  \
+  
 Within the Catalyst DSL, each line can represent either *a reaction* or *an option*. The [previous DSL tutorial](@ref dsl_description) described how to create reactions. This one will focus on options. These are typically used to supply a model with additional information. Examples include the declaration of initial condition/parameter default values, or the creation of observables. 
 
 All option designations begin with a declaration starting with `@`, followed by its input. E.g. the `@observables` option allows for the generation of observables. Each option can only be used once within each use of `@reaction_network`. This tutorial will also describe some additional advanced DSL features that do not involve using an option. 
@@ -86,7 +103,7 @@ Generally, there are four main reasons for specifying species/parameters using t
 4. To designate a species or parameters that do not occur in reactions, but are still part of the model (e.g a [parametric initial condition](@ref dsl_advanced_options_parametric_initial_conditions))
 
 !!! warning
-    Catalyst's DSL automatically infer species and parameters from the input. However, it only does so for *quantities that appear in reactions*. Until now this has not been relevant. However, this tutorial will demonstrate cases where species/parameters that are not part of reactions are used. These *must* be designated using either the `@species` or `@parameters` options (or the `@variables` option, which is described [later](@ref constraint_equations)).
+    Catalyst's DSL automatically infer species and parameters from the input. However, it only does so for *quantities that appear in reactions*. Until now this has not been relevant. However, this tutorial will demonstrate cases where species/parameters that are not part of reactions are used. These *must* be designated using either the `@species` or `@parameters` options (or the `@variables` option, which is described [later](@ref coupled_models)).
 
 ### [Setting default values for species and parameters](@id dsl_advanced_options_default_vals)
 When declaring species/parameters using the `@species` and `@parameters` options, one can also assign them default values (by appending them with `=` followed by the desired default value). E.g here we set `X`'s default initial condition value to $1.0$, and `p` and `d`'s default values to $1.0$ and $0.2$, respectively:
@@ -142,21 +159,15 @@ end
 ```
 Please note that as the parameter `X₀` does not occur as part of any reactions, Catalyst's DSL cannot infer whether it is a species or a parameter. This must hence be explicitly declared. We can now simulate our model while providing `X`'s value through the `X₀` parameter:
 ```@example dsl_advanced_defaults
+using OrdinaryDiffEq
 u0 = []
 p = [:X₀ => 1.0, :p => 1.0, :d => 0.5]
 oprob = ODEProblem(rn, u0, tspan, p)
 sol = solve(oprob, Tsit5())
 plot(sol)
 ```
-It is still possible to designate $X$'s value in `u0`, in which case this overrides the default value.
-```@example dsl_advanced_defaults
-u0 = [:X => 0.5]
-p = [:X₀ => 1.0, :p => 1.0, :d => 0.5]
-oprob = ODEProblem(rn, u0, tspan, p)
-sol = solve(oprob, Tsit5())
-plot(sol)
-```
-Please note that `X₀` is still a parameter of the system, and as such its value must still be designated to simulate the model (even if it is not actually used).
+
+When setting parametric default values these are called [*bindings*](https://docs.sciml.ai/ModelingToolkit/dev/tutorials/initialization/#bindings_and_ics). Bindings act similar to defaults, however, they cannot be override. E.g. in the example above, `X`'s initial condition must be specified through the `X₀` parameter, and can no longer be provided through the `u0` vector.
 
 ### [Designating metadata for species and parameters](@id dsl_advanced_options_species_and_parameters_metadata)
 Catalyst permits the user to define *metadata* for species and parameters. This permits the user to assign additional information to these, which can be used for a variety of purposes. Some Catalyst features depend on using metadata (with each such case describing specifically how this is done). Here we will introduce how to set metadata, and describe some common metadata types. 
@@ -170,7 +181,7 @@ two_state_system = @reaction_network begin
     (ka,kD), Xᵢ <--> Xₐ
 end
 ```
-A metadata can be given to only a subset of a system's species/parameters, and a quantity can be given several metadata entries. To give several metadata, separate each by a `,`. Here we only provide a description for `kA`, for which we also provide a [`bounds` metadata](https://docs.sciml.ai/ModelingToolkit/dev/basics/Variable_metadata/#Bounds),
+A metadata can be given to only a subset of a system's species/parameters, and a quantity can be given several metadata entries. To give several metadata, separate each by a `,`. Here we only provide a description for `kA`, for which we also provide a [`bounds` metadata](https://docs.sciml.ai/ModelingToolkit/dev/API/variables/#Bounds),
 ```@example dsl_advanced_metadata
 two_state_system = @reaction_network begin
     @parameters kA [description="Activation rate", bounds=(0.01,10.0)]
@@ -197,14 +208,13 @@ two_state_system = @reaction_network begin
 end
 ```
 
-Each metadata has its own getter functions. E.g. we can get the description of the parameter `kA` using `ModelingToolkit.getdescription`:
+Each metadata has its own getter functions. E.g. we can get the description of the parameter `kA` using `ModelingToolkitBase.getdescription`:
 ```@example dsl_advanced_metadata
-ModelingToolkit.getdescription(two_state_system.kA)
+ModelingToolkitBase.getdescription(two_state_system.kA)
 ```
 
 ### [Designating constant-valued/fixed species parameters](@id dsl_advanced_options_constant_species)
-
-Catalyst enables the designation of parameters as `constantspecies`. These parameters can be used as species in reactions, however, their values are not changed by the reaction and remain constant throughout the simulation (unless changed by e.g. the [occurrence of an event]@ref constraint_equations_events). Practically, this is done by setting the parameter's `isconstantspecies` metadata to `true`. Here, we create a simple reaction where the species `X` is converted to `Xᴾ` at rate `k`. By designating `X` as a constant species parameter, we ensure that its quantity is unchanged by the occurrence of the reaction.
+Catalyst enables the designation of parameters as `constantspecies`. These parameters can be used as species in reactions, however, their values are not changed by the reaction and remain constant throughout the simulation (unless changed by e.g. the [occurrence of an event](@ref events)). Practically, this is done by setting the parameter's `isconstantspecies` metadata to `true`. Here, we create a simple reaction where the species `X` is converted to `Xᴾ` at rate `k`. By designating `X` as a constant species parameter, we ensure that its quantity is unchanged by the occurrence of the reaction.
 ```@example dsl_advanced_constant_species
 using Catalyst # hide
 rn = @reaction_network begin
@@ -256,7 +266,7 @@ Sometimes, one wishes to declare a large number of similar parameters or species
 using Catalyst # hide
 two_state_model = @reaction_network begin
     @parameters k[1:2]
-    @species X(t)[1:2]
+    @species (X(t))[1:2]
     (k[1],k[2]), X[1] <--> X[2]
 end
 ```
@@ -270,6 +280,41 @@ oprob = ODEProblem(two_state_model, u0, tspan, ps)
 sol = solve(oprob)
 plot(sol)
 ```
+
+### [Turning off species, parameter, and variable inference](@id dsl_advanced_options_require_dec)
+In some cases it may be desirable for Catalyst to not infer species and parameters from the DSL, as in the case of reaction networks with very many variables, or as a sanity check that variable names are written correctly. To turn off inference, simply use the `@require_declaration` option when using the `@reaction_network` DSL. This will require every single variable, species, or parameter used within the DSL to be explicitly declared using the `@variable`, `@species`, or `@parameter` options. In the case that the DSL parser encounters an undeclared symbolic, it will error with an `UndeclaredSymbolicError` and print the reaction or equation that the undeclared symbolic was found in. 
+
+```julia
+using Catalyst
+rn = @reaction_network begin
+    @require_declaration
+    (k1, k2), A <--> B
+end
+```
+Running the code above will yield the following error: 
+```
+LoadError: UndeclaredSymbolicError: Unrecognized variables A detected in reaction expression: "((k1, k2), A <--> B)". Since the flag @require_declaration is declared, all species must be explicitly declared with the @species macro.
+```
+In order to avoid the error in this case all the relevant species and parameters will have to be declared.
+```@example dsl_advanced_require_dec
+# The following case will not error. 
+using Catalyst
+t = default_t()
+rn = @reaction_network begin
+    @require_declaration
+    @species A(t) B(t)
+    @parameters k1 k2
+    (k1, k2), A <--> B
+end
+```
+
+The following cases in which the DSL would normally infer variables will all throw errors if `@require_declaration` is set and the variables are not explicitly declared.
+- Occurrence of an undeclared species in a reaction, as in the example above.
+- Occurrence of an undeclared parameter in a reaction rate expression, as in the reaction line `k*n, A --> B`.
+- Occurrence of an undeclared parameter in the stoichiometry of a species, as in the reaction line `k, n*A --> B`.
+- Occurrence of an undeclared variable in coupled differential or algebraic equation, as in `A` in `@equations D(A) ~ 1 - A^2`.
+- Occurrence of an undeclared differential variables in coupled differential equation, as in `A` in `@equations D(A) ~ 1 - A^2`.
+- Occurrence of an undeclared [observable](@ref dsl_advanced_options_observables) in an `@observables` expression, such as `@observables Xtot ~ X1 + X2`.
 
 ## [Naming reaction networks](@id dsl_advanced_options_naming)
 Each reaction network model has a name. It can be accessed using the `nameof` function. By default, some generic name is used:
@@ -287,32 +332,6 @@ rn = @reaction_network my_network begin
 end
 nameof(rn)
 ```
-
-A consequence of generic names being used by default is that networks, even if seemingly identical, by default are not. E.g.
-```@example dsl_advanced_names
-rn1 = @reaction_network begin
-    (p,d), 0 <--> X
-end
-rn2 = @reaction_network begin
-    (p,d), 0 <--> X
-end
-rn1 == rn2
-```
-The reason can be confirmed by checking that their respective (randomly generated) names are different:
-```@example dsl_advanced_names
-nameof(rn1) == nameof(rn2)
-```
-By designating the networks to have the same name, however, identity is achieved.
-```@example dsl_advanced_names
-rn1 = @reaction_network my_network begin
-    (p,d), 0 <--> X
-end
-rn2 = @reaction_network my_network begin
-    (p,d), 0 <--> X
-end
-rn1 == rn2
-```
-If you wish to check for identity, and wish that models that have different names but are otherwise identical, should be considered equal, you can use the [`isequivalent`](@ref) function.
 
 Setting model names is primarily useful for [hierarchical modelling](@ref compositional_modeling), where network names are appended to the display names of subnetworks' species and parameters.
 
@@ -354,7 +373,7 @@ plot!(ylimit = (minimum(sol[:Xtot])*0.95, maximum(sol[:Xtot])*1.05)) # hide
 ```
 to plot the observables (rather than the species).
 
-Observables can be defined using complicated expressions containing species, parameters, and [variables](@ref constraint_equations) (but not other observables). In the following example (which uses a [parametric stoichiometry](@ref dsl_description_stoichiometries_parameters)) `X` polymerises to form a complex `Xn` containing `n` copies of `X`. Here, we create an observable describing the total number of `X` molecules in the system:
+Observables can be defined using complicated expressions containing species, parameters, and [variables](@ref coupled_models) (but not other observables). In the following example (which uses a [parametric stoichiometry](@ref dsl_description_stoichiometries_parameters)) `X` polymerises to form a complex `Xn` containing `n` copies of `X`. Here, we create an observable describing the total number of `X` molecules in the system:
 ```@example dsl_advanced_observables
 rn = @reaction_network begin
     @observables Xtot ~ X + n*Xn
@@ -374,7 +393,7 @@ end
 nothing # hide
 ```
 
-Observables are by default considered [variables](@ref constraint_equations) (not species). To designate them as a species, they can be pre-declared using the `@species` option. I.e. Here `Xtot` becomes a species:
+Observables are by default considered [variables](@ref coupled_models) (not species). To designate them as a species, they can be pre-declared using the `@species` option. I.e. Here `Xtot` becomes a species:
 ```@example dsl_advanced_observables
 rn = @reaction_network begin
     @species Xtot(t)
@@ -406,17 +425,7 @@ We can confirm that `Xᵢ` and `Xₐ` depend on `τ` (and not `t`):
 species(rn)
 ```
 
-It is possible to designate several independent variables using `@ivs`. If so, the first one is considered the default (time) independent variable, while the following one(s) are considered spatial independent variable(s). If we want some species to depend on a non-default independent variable, this has to be explicitly declared:
-```@example dsl_advanced_ivs
-rn = @reaction_network begin
-    @ivs τ x
-    @species X(τ) Y(x)
-    (p1,d1), 0 <--> X
-    (p2,d2), 0 <--> Y
-end
-species(rn)
-```
-It is also possible to have species which depends on several independent variables:
+It is possible to designate several independent variables using `@ivs`. If so, the first one is considered the default (time) independent variable, while the following one(s) are considered spatial independent variable(s). If we want some species to depend on a non-default independent variable, this has to be explicitly declared. In the following example, both `Xᵢ` and `Xₐ` depends both on the `t` and `x` independent variables.
 ```@example dsl_advanced_ivs
 rn = @reaction_network begin
     @ivs t x
@@ -465,6 +474,45 @@ Catalyst.getdescription(rx)
 ```
 
 A list of all available reaction metadata can be found [in the api](@ref api_rx_metadata).
+
+## [Setting the physical scales of reactions (hybrid models)](@id dsl_advanced_options_physical_scales)
+In [hybrid simulations](@ref hybrid_simulations), different reactions of a model are simulated in different ways, e.g. some as jumps and others through an ODE. How a reaction is simulated is set by its *physical scale*, which is given as reaction metadata. The three main scales can be given by their names alone:
+- `[ODE]`: the reaction is simulated through an ODE (the reaction rate equation). Short for `[physical_scale = PhysicalScale.ODE]`.
+- `[SDE]`: the reaction is simulated through an SDE (the chemical Langevin equation). Short for `[physical_scale = PhysicalScale.SDE]`.
+- `[Jump]`: the reaction is simulated as a jump process (stochastic chemical kinetics). Short for `[physical_scale = PhysicalScale.Jump]`.
+
+The other two scales can be given in the same way: `[VariableRateJump]` (the reaction is always simulated as a `VariableRateJump`) and `[Auto]` (the scale of reactions that don't give one, which lets Catalyst decide; `HybridProblem` simulates them as jumps by default). All scales are described in the [`PhysicalScale`](@ref) docstring. Here, we declare a model of a gene switching between an inactive ($Gi$) and active ($Ga$) state, where the switching is simulated as jumps, and the active gene's production of a protein ($X$), and the protein's degradation, through an ODE:
+```@example dsl_advanced_physical_scales
+using Catalyst # hide
+gene_model = @reaction_network begin
+    kOn, Gi --> Ga, [Jump]
+    kOff, Ga --> Gi, [Jump]
+    p, Ga --> Ga + X, [ODE, description = "Protein production"]
+    d, X --> 0, [ODE]
+end
+nothing # hide
+```
+As shown for the production reaction, a scale's name can be combined with other metadata. Like other metadata, the scales of [bundled reactions](@ref dsl_description_reaction_bundling) follow the same rules as their rates, so a bidirectional reaction is given one scale for each direction:
+```@example dsl_advanced_physical_scales
+gene_model = @reaction_network begin
+    (kOn,kOff), Gi <--> Ga, ([Jump], [Jump])
+    p, Ga --> Ga + X, [ODE]
+    d, X --> 0, [ODE]
+end
+nothing # hide
+```
+
+When most of a model's reactions use the same scale, the `@default_physical_scale` option can be used to set the scale of all reactions that don't give one. Reactions that give their own scale keep it. Here, the protein's reactions are simulated through an ODE, the model's default scale, while the gene switching is simulated as jumps:
+```@example dsl_advanced_physical_scales
+gene_model = @reaction_network begin
+    @default_physical_scale ODE
+    (kOn,kOff), Gi <--> Ga, ([Jump], [Jump])
+    p, Ga --> Ga + X
+    d, X --> 0
+end
+nothing # hide
+```
+Besides a scale's name, `@default_physical_scale` can be given e.g. `PhysicalScale.ODE`, or an [interpolated](@ref dsl_advanced_options_symbolics_and_DSL_interpolation) variable holding a scale. A default scale can also be given when a hybrid problem is created, through `HybridProblem`'s `default_scale` argument. Unlike `@default_physical_scale`, which sets the reactions' scales when the model is created, it only applies to the reactions whose scale is still `Auto`. Simulating models with mixed physical scales is described in [the hybrid simulations tutorial](@ref hybrid_simulations).
 
 ## [Working with symbolic variables and the DSL](@id dsl_advanced_options_symbolics_and_DSL)
 We have previously described how Catalyst represents its models symbolically (enabling e.g. symbolic differentiation of expressions stored in models). While Catalyst utilises this for many internal operation, these symbolic representations can also be accessed and harnessed by the user. Primarily, doing so is much easier during programmatic (as opposed to DSL-based) modelling. Indeed, the section on [programmatic modelling](@ref programmatic_CRN_construction) goes into more details about symbolic representation in models, and how these can be used. It is, however, also ways to utilise these methods during DSL-based modelling. Below we briefly describe two methods for doing so.
@@ -539,3 +587,82 @@ nothing # hide
 
 !!! note
     When using interpolation, expressions like `2$spec` won't work; the multiplication symbol must be explicitly included like `2*$spec`.
+
+!!! tip
+    See [Common Mistakes: interpolation](@ref common_mistakes_interpolation) for
+    when `$` is unnecessary, and for the incomplete-interpolation pitfall.
+
+## [Creating individual reactions using the `@reaction` macro](@id dsl_advanced_options_reaction_macro)
+Catalyst exports a macro `@reaction`, which can be used to generate a singular [`Reaction`](@ref) object of the same type which is stored within the [`ReactionSystem`](@ref) structure (which in turn can be generated by `@reaction_network`). Generally, `@reaction` follows [identical rules to those of `@reaction_network`](@ref dsl_description_reactions) for writing and interpreting reactions (however, bi-directional reactions are not permitted). E.g. here we create a simple dimerisation reaction:
+```@example dsl_advanced_reaction_macro
+using Catalyst # hide
+rx_dimerisation = @reaction kD, 2X --> X2
+```
+Here, `@reaction` is followed by a single line consisting of three parts:
+- A rate (at which the reaction occurs).
+- Any number of substrates (which are consumed by the reaction).
+- Any number of products (which are produced by the reaction).
+
+In the next example, we first create a simple [SIR model](@ref basic_CRN_library_sir). Then, we specify the same model by instead creating its individual reaction components using the `@reaction` macro. Finally, we confirm that these are identical to those stored in the initial model (using the [`reactions`](@ref) function).
+```@example dsl_advanced_reaction_macro
+sir_model = @reaction_network begin
+ α, S + I --> 2I
+ β, I --> R
+end
+infection_rx = @reaction α, S + I --> 2I
+recovery_rx = @reaction β, I --> R
+sir_rxs = [infection_rx, recovery_rx]
+issetequal(reactions(sir_model), sir_rxs)
+```
+One of the primary uses of the `@reaction` macro is to provide some of the convenience of the DSL to [*programmatic modelling](@ref programmatic_CRN_construction). E.g. here we can combine our reactions to create a `ReactionSystem` directly, and also confirm that this is identical to the model created through the DSL:
+```@example dsl_advanced_reaction_macro
+sir_programmatic = complete(ReactionSystem(sir_rxs, default_t(); name = :sir))
+sir_programmatic == sir_model
+```
+
+During programmatic modelling, it can be good to keep in mind that already declared symbolic variables can be [*interpolated*](@ref dsl_advanced_options_symbolics_and_DSL_interpolation). E.g. here we create two production reactions both depending on the same Michaelis-Menten function:
+```@example dsl_advanced_reaction_macro
+t = default_t()
+@species X(t)
+@parameters v K
+mm_term = Catalyst.mm(X, v, K)
+rx1 = @reaction $mm_term, 0 --> P1
+rx2 = @reaction $mm_term, 0 --> P2
+nothing # hide
+```
+
+## [Disabling mass action for reactions](@id dsl_advanced_options_disable_ma)
+
+As [described previously](@ref math_models_in_catalyst_rre_odes), Catalyst uses *mass action kinetics* to generate ODEs from reactions. Here, each reaction generates a term for each of its reactants, which consists of the reaction's rate, substrates, and the reactant's stoichiometry. E.g. the following reaction:
+```@example dsl_advanced_disable_ma
+using Catalyst # hide
+rn = @reaction_network begin
+  k, X --> ∅
+end
+```
+generates a single term $-k*[X]$:
+```@example dsl_advanced_disable_ma
+using Latexify
+latexify(rn; form = :ode)
+latexify(rn; form = :ode, math_delimiters = true) # hide
+```
+
+It is possible to remove the substrate contribution by using any of the following non-filled arrows when declaring the reaction: `<=`, `⇐`, `⟽`, `=>`, `⇒`, `⟾`, `⇔`, `⟺`. This means that the reaction
+```@example dsl_advanced_disable_ma
+rn = @reaction_network begin
+  k, X => ∅
+end
+latexify(rn; form = :ode)
+latexify(rn; form = :ode, math_delimiters = true) # hide
+```
+will occur at rate $d[X]/dt = -k$ (which might become a problem since $[X]$ will be degraded at a constant rate even when very small or equal to 0). This functionality allows the user to fully customise the ODEs generated by their models. 
+
+Note, stoichiometric coefficients are still included, i.e. the reaction
+```@example dsl_advanced_disable_ma
+rn = @reaction_network begin
+  k, 2*X ⇒ ∅
+end
+latexify(rn; form = :ode)
+latexify(rn; form = :ode, math_delimiters = true) # hide
+```
+has rate $d[X]/dt = -2 k$.

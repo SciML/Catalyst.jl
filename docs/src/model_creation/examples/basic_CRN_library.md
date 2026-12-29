@@ -1,4 +1,22 @@
 # [Library of Basic Chemical Reaction Network Models](@id basic_CRN_library)
+```@raw html
+<details><summary><strong>Environment setup and package installation</strong></summary>
+```
+The following code sets up an environment for running the code on this page.
+```julia
+using Pkg
+Pkg.activate(".")
+Pkg.add("Catalyst")
+Pkg.add("OrdinaryDiffEq")
+Pkg.add("StochasticDiffEq")
+Pkg.add("JumpProcesses")
+Pkg.add("Plots")
+```
+```@raw html
+</details>
+```
+  \
+  
 Below we will present various simple and established chemical reaction network (CRN) models. Each model is given some brief background, implemented using the `@reaction_network` DSL, and basic simulations are performed.
 
 ## [Birth-death process](@id basic_CRN_library_bd)
@@ -34,10 +52,9 @@ nothing # hide
 Next, a stochastic chemical kinetics-based jump simulation:
 ```@example crn_library_birth_death
 using JumpProcesses
-dprob = DiscreteProblem(bd_process, u0, tspan, ps)
-jprob = JumpProblem(bd_process, dprob, Direct())
-jsol = solve(jprob, SSAStepper())
-jsol = solve(jprob, SSAStepper(); seed = 12) # hide
+jprob = JumpProblem(bd_process, u0, tspan, ps)
+jsol = solve(jprob)
+jsol = solve(jprob; seed = 12) # hide
 nothing # hide
 ```
 Finally, we plot the results:
@@ -106,10 +123,9 @@ ssol = solve(sprob, STrapezoid())
 ssol = solve(sprob, STrapezoid(); seed = 12) # hide
 
 using JumpProcesses
-dprob = DiscreteProblem(mm_system, u0, tspan, ps)
-jprob = JumpProblem(mm_system, dprob, Direct())
-jsol = solve(jprob, SSAStepper())
-jsol = solve(jprob, SSAStepper(), seed = 12) # hide
+jprob = JumpProblem(mm_system, u0, tspan, ps)
+jsol = solve(jprob)
+jsol = solve(jprob; seed = 12) # hide
 
 using Plots
 oplt = plot(osol; title = "Reaction rate equation (ODE)")
@@ -120,6 +136,42 @@ fullplt = plot(oplt, splt, jplt; lw = 2, size=(800,800), layout = (3,1), fmt = :
     dpi = 200, bottom_margin = 3Plots.Measures.mm) # hide
 Catalyst.PNG(fullplt) # hide
 ```
+
+## [Logistic growth](@id basic_CRN_library_logistic_growth)
+The [logistic growth model](https://en.wikipedia.org/wiki/Logistic_function) is a simple and well-known model within population dynamics. It describes a single-species population ($u$) which experiences linear growth but also competition for resources. It consists of the following two reactions:
+```@example crn_library_logistic_growth
+using Catalyst
+logistic_growth = @reaction_network begin
+    r, u --> 2u
+    r/K, 2u --> u
+end
+```
+Here, we will simulate it using the ODE and jump approaches, and do so across three different scales of population sizes. 
+```@example crn_library_logistic_growth
+using OrdinaryDiffEq, JumpProcesses, Plots
+tspan = (0.0, 10.0)
+oprob_1 = ODEProblem(logistic_growth, [:u => 1], tspan, [:r => 1.0, :K => 10.0])
+oprob_2 = ODEProblem(logistic_growth, [:u => 10*1], tspan, [:r => 1.0, :K => 10*10.0])
+oprob_3 = ODEProblem(logistic_growth, [:u => 100*1], tspan, [:r => 1.0, :K => 100*10.0])
+jprob_1 = JumpProblem(logistic_growth, [:u => 1], tspan, [:r => 1.0, :K => 10.0])
+jprob_2 = JumpProblem(logistic_growth, [:u => 10*1], tspan, [:r => 1.0, :K => 10*10.0])
+jprob_3 = JumpProblem(logistic_growth, [:u => 100*1], tspan, [:r => 1.0, :K => 100*10.0])
+
+plot(solve(oprob_1); label = "ODE")
+p1 = plot!(solve(jprob_1); label = "Jump")
+plot(solve(oprob_2); label = "ODE")
+p2 = plot!(solve(jprob_2); label = "Jump")
+plot(solve(oprob_3); label = "ODE")
+p3 = plot!(solve(jprob_3); label = "Jump")
+plot(solve(oprob_1); label = "ODE") # hide
+p1 = plot!(solve(jprob_1); label = "Jump", seed = 1) # hide
+plot(solve(oprob_2); label = "ODE") # hide
+p2 = plot!(solve(jprob_2); label = "Jump", seed = 1) # hide
+plot(solve(oprob_3); label = "ODE") # hide
+p3 = plot!(solve(jprob_3); label = "Jump", seed = 1) # hide
+plot(p1, p2, p3; lw = 3, size=(800,700), layout = (3,1))
+```
+In the results, we can see that the overall dynamics are similar for all three cases. However, while the jump simulation exhibits clear stochasticity for low copy numbers, in the high-copy number case, the stochastic simulation converges to the deterministic one.
 
 ## [SIR infection model](@id basic_CRN_library_sir)
 The [SIR model](https://en.wikipedia.org/wiki/Compartmental_models_in_epidemiology#The_SIR_model) is the simplest model of the spread of an infectious disease. While the real system is very different from the chemical and cellular processes typically modelled with CRNs, it (and several other epidemiological systems) can be modelled using the same CRN formalism. The SIR model consists of three species: susceptible ($S$), infected ($I$), and removed ($R$) individuals, and two reaction events: infection and recovery.
@@ -145,15 +197,14 @@ plot(osol; title = "Reaction rate equation (ODE)", size=(800,350))
 Next, we perform 3 different Jump simulations. Note that for the stochastic model, the occurrence of an outbreak is not certain. Rather, there is a possibility that it fizzles out without a noteworthy peak.
 ```@example crn_library_sir
 using JumpProcesses
-dprob = DiscreteProblem(sir_model, u0, tspan, ps)
-jprob = JumpProblem(sir_model, dprob, Direct())
+jprob = JumpProblem(sir_model, u0, tspan, ps)
 
-jsol1 = solve(jprob, SSAStepper())
-jsol2 = solve(jprob, SSAStepper())
-jsol3 = solve(jprob, SSAStepper())
-jsol1 = solve(jprob, SSAStepper(), seed = 1) # hide
-jsol2 = solve(jprob, SSAStepper(), seed = 2) # hide
-jsol3 = solve(jprob, SSAStepper(), seed = 3) # hide
+jsol1 = solve(jprob)
+jsol2 = solve(jprob)
+jsol3 = solve(jprob)
+jsol1 = solve(jprob, seed = 1) # hide
+jsol2 = solve(jprob, seed = 2) # hide
+jsol3 = solve(jprob, seed = 3) # hide
 
 jplt1 = plot(jsol1; title = "Outbreak")
 jplt2 = plot(jsol2; title = "Outbreak")
@@ -242,10 +293,9 @@ ps = [:v₀ => 0.1, :v => 2.0, :K => 10.0, :n => 2, :d => 0.1]
 oprob = ODEProblem(sa_loop, u0, tspan, ps)
 osol = solve(oprob)
 
-dprob = DiscreteProblem(sa_loop, u0, tspan, ps)
-jprob = JumpProblem(sa_loop, dprob, Direct())
-jsol = solve(jprob, SSAStepper())
-jsol = solve(jprob, SSAStepper(), seed = 12) # hide
+jprob = JumpProblem(sa_loop, u0, tspan, ps)
+jsol = solve(jprob)
+jsol = solve(jprob, seed = 12) # hide
 
 fplt = plot(osol; lw = 3, label = "Reaction rate equation (ODE)")
 plot!(fplt, jsol; lw = 3, label = "Stochastic chemical kinetics (Jump)", yguide = "X", size = (800,350))

@@ -1,4 +1,20 @@
 # [Compositional Modeling of Reaction Systems](@id compositional_modeling)
+```@raw html
+<details><summary><strong>Environment setup and package installation</strong></summary>
+```
+The following code sets up an environment for running the code on this page.
+```julia
+using Pkg
+Pkg.activate(; temp = true) # Creates a temporary environment, which is deleted when the Julia session ends.
+Pkg.add("Catalyst")
+Pkg.add("GraphRecipes")
+Pkg.add("Plots")
+```
+```@raw html
+</details>
+```
+  \
+
 Catalyst supports the construction of models in a compositional fashion, based
 on ModelingToolkit's subsystem functionality. In this tutorial we'll see how we
 can construct the earlier repressilator model by composing together three
@@ -23,19 +39,19 @@ t = default_t()
 rx = Reaction(d, [X], nothing)
 @named degradation_component = ReactionSystem([rx], t)
 ```
-We can test whether a system is complete using the `ModelingToolkit.iscomplete` function:
+We can test whether a system is complete using the `ModelingToolkitBase.iscomplete` function:
 ```@example ex0
-ModelingToolkit.iscomplete(degradation_component)
+ModelingToolkitBase.iscomplete(degradation_component)
 ```
 To mark a system as complete, after which it should be considered as
 representing a finalized model, use the `complete` function
 ```@example ex0
 degradation_component_complete = complete(degradation_component)
-ModelingToolkit.iscomplete(degradation_component_complete)
+ModelingToolkitBase.iscomplete(degradation_component_complete)
 ```
 
 ## Compositional modeling tooling
-Catalyst supports two ModelingToolkit interfaces for composing multiple
+Catalyst supports two ModelingToolkitBase interfaces for composing multiple
 [`ReactionSystem`](@ref)s together into a full model. The first mechanism allows
 for extending an existing system by merging in a second system via the `extend`
 command
@@ -69,7 +85,7 @@ prefaced) by the name of the system they come from.
 
 We can see the subsystems of a given system by
 ```@example ex1
-ModelingToolkit.get_systems(rn)
+ModelingToolkitBase.get_systems(rn)
 ```
 They naturally form a tree-like structure
 ```julia
@@ -95,7 +111,7 @@ reactions *only* within a given system (i.e. ignoring subsystems), we can use
 Catalyst.get_species(rn)
 ```
 ```@example ex1
-ModelingToolkit.get_ps(rn)
+Catalyst.get_ps(rn)
 ```
 ```@example ex1
 Catalyst.get_rxs(rn)
@@ -110,14 +126,13 @@ parameters(rn)
 ```@example ex1
 reactions(rn)   # or equations(rn)
 ```
-
 If we want to collapse `rn` down to a single system with no subsystems we can use
 ```@example ex1
 flatrn = Catalyst.flatten(rn)
 ```
 where
 ```@example ex1
-ModelingToolkit.get_systems(flatrn)
+ModelingToolkitBase.get_systems(flatrn)
 ```
 
 More about ModelingToolkit's interface for compositional modeling can be found

@@ -2,13 +2,16 @@
 
 # Fetch packages
 using Catalyst, JumpProcesses, NonlinearSolve, OrdinaryDiffEq, Plots, SteadyStateDiffEq, StochasticDiffEq, Test
-import ModelingToolkit: getp, getu, setp, setu
+using SciMLBase
+import SymbolicIndexingInterface: getp, getu, setp, setu
 
 # Sets rnd number.
 using StableRNGs
 rng = StableRNG(12345)
 seed = rand(rng, 1:100)
 
+# Sets the default `t` to use.
+t = default_t()
 
 ### Basic Tests ###
 
@@ -30,50 +33,47 @@ begin
     # Creates problems.
     oprob = ODEProblem(model, u0_vals, tspan, p_vals)
     sprob = SDEProblem(model,u0_vals, tspan, p_vals)
-    dprob = DiscreteProblem(model, u0_vals, tspan, p_vals)
-    jprob = JumpProblem(model, deepcopy(dprob), Direct(); rng)
+    jprob = JumpProblem(model, u0_vals, tspan, p_vals)
     nprob = NonlinearProblem(model, u0_vals, p_vals)
     ssprob = SteadyStateProblem(model, u0_vals, p_vals)
-    problems = [oprob, sprob, dprob, jprob, nprob, ssprob]
+    problems = [oprob, sprob, jprob, nprob, ssprob]
 
     # Creates an `EnsembleProblem` for each problem.
     eoprob = EnsembleProblem(deepcopy(oprob))
     esprob = EnsembleProblem(deepcopy(sprob))
-    edprob = EnsembleProblem(deepcopy(dprob))
     ejprob = EnsembleProblem(deepcopy(jprob))
     enprob = EnsembleProblem(deepcopy(nprob))
     essprob = EnsembleProblem(deepcopy(ssprob))
-    eproblems = [eoprob, esprob, edprob, ejprob, enprob, essprob]
+    eproblems = [eoprob, esprob, ejprob, enprob, essprob]
 
     # Creates integrators.
     oint = init(oprob, Tsit5(); save_everystep = false)
     sint = init(sprob, ImplicitEM(); save_everystep = false)
-    jint = init(jprob, SSAStepper())
+    jint = init(jprob, SSAStepper(); rng)
     nint = init(nprob, NewtonRaphson(); save_everystep = false)
-    @test_broken ssint = init(ssprob, DynamicSS(Tsit5()); save_everystep = false) # https://github.com/SciML/SciMLBase.jl/issues/660
+    ssint = init(ssprob, DynamicSS(Tsit5()); save_everystep = false)
     integrators = [oint, sint, jint, nint]
-    
+
     # Creates solutions.
     osol = solve(oprob, Tsit5())
     ssol = solve(sprob, ImplicitEM(); seed)
-    jsol = solve(jprob, SSAStepper(); seed)
+    jsol = solve(jprob, SSAStepper(); rng = StableRNG(seed))
     nsol = solve(nprob, NewtonRaphson())
     sssol = solve(nprob, DynamicSS(Tsit5()))
     sols = [osol, ssol, jsol, nsol, sssol]
 end
 
 # Tests problem indexing and updating.
-let 
-    @test_broken false # A few cases fails for JumpProblem: https://github.com/SciML/ModelingToolkit.jl/issues/2838
-    for prob in deepcopy([oprob, sprob, dprob, nprob, ssprob, eoprob, esprob, edprob, enprob, essprob])
+let
+    for prob in deepcopy([oprob, sprob,  jprob, nprob, ssprob, eoprob, esprob, ejprob, enprob, essprob])
         # Get u values (including observables).
         @test prob[X] == prob[model.X] == prob[:X] == 4
         @test prob[XY] == prob[model.XY] == prob[:XY] == 9
         @test prob[[XY,Y]] == prob[[model.XY,model.Y]] == prob[[:XY,:Y]] == [9, 5]
         @test prob[(XY,Y)] == prob[(model.XY,model.Y)] == prob[(:XY,:Y)] == (9, 5)
         @test getu(prob, X)(prob) == getu(prob, model.X)(prob) == getu(prob, :X)(prob) == 4
-        @test getu(prob, XY)(prob) == getu(prob, model.XY)(prob) == getu(prob, :XY)(prob) == 9 
-        @test getu(prob, [XY,Y])(prob) == getu(prob, [model.XY,model.Y])(prob) == getu(prob, [:XY,:Y])(prob) == [9, 5]  
+        @test getu(prob, XY)(prob) == getu(prob, model.XY)(prob) == getu(prob, :XY)(prob) == 9
+        @test getu(prob, [XY,Y])(prob) == getu(prob, [model.XY,model.Y])(prob) == getu(prob, [:XY,:Y])(prob) == [9, 5]
         @test getu(prob, (XY,Y))(prob) == getu(prob, (model.XY,model.Y))(prob) == getu(prob, (:XY,:Y))(prob) == (9, 5)
 
         # Set u values.
@@ -91,13 +91,13 @@ let
         @test prob[X] == 70
 
         # Get p values.
-        @test prob.ps[kp] == prob.ps[model.kp] == prob.ps[:kp] == 1.0    
+        @test prob.ps[kp] == prob.ps[model.kp] == prob.ps[:kp] == 1.0
         @test prob.ps[[k1,k2]] == prob.ps[[model.k1,model.k2]] == prob.ps[[:k1,:k2]] == [0.25, 0.5]
         @test prob.ps[(k1,k2)] == prob.ps[(model.k1,model.k2)] == prob.ps[(:k1,:k2)] == (0.25, 0.5)
         @test getp(prob, kp)(prob) == getp(prob, model.kp)(prob) == getp(prob, :kp)(prob) == 1.0
         @test getp(prob, [k1,k2])(prob) == getp(prob, [model.k1,model.k2])(prob) == getp(prob, [:k1,:k2])(prob) == [0.25, 0.5]
         @test getp(prob, (k1,k2))(prob) == getp(prob, (model.k1,model.k2))(prob) == getp(prob, (:k1,:k2))(prob) == (0.25, 0.5)
-        
+
         # Set p values.
         prob.ps[kp] = 2.0
         @test prob.ps[kp] == 2.0
@@ -115,9 +115,8 @@ let
 end
 
 # Test remake function.
-let 
-    @test_broken false # Cannot check result for JumpProblem: https://github.com/SciML/ModelingToolkit.jl/issues/2838
-    for prob in deepcopy([oprob, sprob, dprob, nprob, ssprob, eoprob, esprob, edprob, enprob, essprob])
+let
+    for prob in deepcopy([oprob, sprob, jprob, nprob, ssprob, eoprob, esprob, ejprob, enprob, essprob])
         # Remake for all u0s.
         rp = remake(prob; u0 = [X => 1, Y => 2])
         @test rp[[X, Y]] == [1, 2]
@@ -153,17 +152,16 @@ let
 end
 
 # Test integrator indexing.
-let 
-    @test_broken false # NOTE: Cannot even create a `ssint` (https://github.com/SciML/SciMLBase.jl/issues/660).
-    for int in deepcopy([oint, sint, jint, nint])
+let
+    for int in deepcopy([oint, sint, jint, nint, ssint])
         # Get u values.
         @test int[X] == int[model.X] == int[:X] == 4
         @test int[XY] == int[model.XY] == int[:XY] == 9
         @test int[[XY,Y]] == int[[model.XY,model.Y]] == int[[:XY,:Y]] == [9, 5]
         @test int[(XY,Y)] == int[(model.XY,model.Y)] == int[(:XY,:Y)] == (9, 5)
         @test getu(int, X)(int) == getu(int, model.X)(int) == getu(int, :X)(int) == 4
-        @test getu(int, XY)(int) == getu(int, model.XY)(int) == getu(int, :XY)(int) == 9 
-        @test getu(int, [XY,Y])(int) == getu(int, [model.XY,model.Y])(int) == getu(int, [:XY,:Y])(int) == [9, 5]  
+        @test getu(int, XY)(int) == getu(int, model.XY)(int) == getu(int, :XY)(int) == 9
+        @test getu(int, [XY,Y])(int) == getu(int, [model.XY,model.Y])(int) == getu(int, [:XY,:Y])(int) == [9, 5]
         @test getu(int, (XY,Y))(int) == getu(int, (model.XY,model.Y))(int) == getu(int, (:XY,:Y))(int) == (9, 5)
 
         # Set u values.
@@ -181,13 +179,13 @@ let
         @test int[X] == 70
 
         # Get p values.
-        @test int.ps[kp] == int.ps[model.kp] == int.ps[:kp] == 1.0    
+        @test int.ps[kp] == int.ps[model.kp] == int.ps[:kp] == 1.0
         @test int.ps[[k1,k2]] == int.ps[[model.k1,model.k2]] == int.ps[[:k1,:k2]] == [0.25, 0.5]
         @test int.ps[(k1,k2)] == int.ps[(model.k1,model.k2)] == int.ps[(:k1,:k2)] == (0.25, 0.5)
         @test getp(int, kp)(int) == getp(int, model.kp)(int) == getp(int, :kp)(int) == 1.0
         @test getp(int, [k1,k2])(int) == getp(int, [model.k1,model.k2])(int) == getp(int, [:k1,:k2])(int) == [0.25, 0.5]
         @test getp(int, (k1,k2))(int) == getp(int, (model.k1,model.k2))(int) == getp(int, (:k1,:k2))(int) == (0.25, 0.5)
-        
+
         # Set p values.
         int.ps[kp] = 2.0
         @test int.ps[kp] == 2.0
@@ -206,12 +204,19 @@ end
 
 # Test solve's save_idxs argument.
 # Currently, `save_idxs` is broken with symbolic stuff (https://github.com/SciML/ModelingToolkit.jl/issues/1761).
-let 
+let
     for (prob, solver) in zip(deepcopy([oprob, sprob, jprob]), [Tsit5(), ImplicitEM(), SSAStepper()])
+
         # Save single variable
-        @test_broken solve(prob, solver; seed, save_idxs=X)[X][1] == 4
-        @test_broken solve(prob, solver; seed, save_idxs=model.X)[X][1] == 4
-        @test_broken solve(prob, solver; seed, save_idxs=:X)[X][1] == 4
+        if !(solver isa SSAStepper)
+            @test solve(prob, solver; seed, save_idxs=X)[X][1] == 4
+            @test solve(prob, solver; seed, save_idxs=model.X)[X][1] == 4
+            @test solve(prob, solver; seed, save_idxs=:X)[X][1] == 4
+        else
+            @test_broken solve(prob, solver; seed, save_idxs=X)[X][1] == 4
+            @test_broken solve(prob, solver; seed, save_idxs=model.X)[X][1] == 4
+            @test_broken solve(prob, solver; seed, save_idxs=:X)[X][1] == 4
+        end
 
         # Save observable.
         @test_broken solve(prob, solver; seed, save_idxs=XY)[XY][1] == 9
@@ -226,7 +231,7 @@ let
 end
 
 # Tests solution indexing.
-let 
+let
     for sol in deepcopy([osol, ssol, jsol])
         # Get u values.
         @test sol[X][1] == sol[model.X][1] == sol[:X][1] == 4
@@ -234,9 +239,9 @@ let
         @test sol[[XY,Y]][1] == sol[[model.XY,model.Y]][1] == sol[[:XY,:Y]][1] == [9, 5]
         @test sol[(XY,Y)][1] == sol[(model.XY,model.Y)][1] == sol[(:XY,:Y)][1] == (9, 5)
         @test getu(sol, X)(sol)[1] == getu(sol, model.X)(sol)[1] == getu(sol, :X)(sol)[1] == 4
-        @test getu(sol, XY)(sol)[1] == getu(sol, model.XY)(sol)[1] == getu(sol, :XY)(sol)[1] == 9 
-        @test getu(sol, [XY,Y])(sol)[1] == getu(sol, [model.XY,model.Y])(sol)[1] == getu(sol, [:XY,:Y])(sol)[1] == [9, 5]  
-        @test getu(sol, (XY,Y))(sol)[1] == getu(sol, (model.XY,model.Y))(sol)[1] == getu(sol, (:XY,:Y))(sol)[1] == (9, 5)       
+        @test getu(sol, XY)(sol)[1] == getu(sol, model.XY)(sol)[1] == getu(sol, :XY)(sol)[1] == 9
+        @test getu(sol, [XY,Y])(sol)[1] == getu(sol, [model.XY,model.Y])(sol)[1] == getu(sol, [:XY,:Y])(sol)[1] == [9, 5]
+        @test getu(sol, (XY,Y))(sol)[1] == getu(sol, (model.XY,model.Y))(sol)[1] == getu(sol, (:XY,:Y))(sol)[1] == (9, 5)
 
         # Get u values via idxs and functional call.
         @test sol(0.0; idxs=X) == sol(0.0; idxs=model.X) == sol(0.0; idxs=:X) == 4
@@ -245,7 +250,7 @@ let
         @test_broken sol(0.0; idxs = (XY,Y)) == sol(0.0; idxs = (model.XY,model.Y)) == sol(0.0; idxs = (:XY,:Y)) == (9, 5) # https://github.com/SciML/SciMLBase.jl/issues/711
 
         # Get p values.
-        @test sol.ps[kp] == sol.ps[model.kp] == sol.ps[:kp] == 1.0    
+        @test sol.ps[kp] == sol.ps[model.kp] == sol.ps[:kp] == 1.0
         @test sol.ps[[k1,k2]] == sol.ps[[model.k1,model.k2]] == sol.ps[[:k1,:k2]] == [0.25, 0.5]
         @test sol.ps[(k1,k2)] == sol.ps[(model.k1,model.k2)] == sol.ps[(:k1,:k2)] == (0.25, 0.5)
         @test getp(sol, kp)(sol) == getp(sol, model.kp)(sol) == getp(sol, :kp)(sol) == 1.0
@@ -264,7 +269,7 @@ let
             @test getu(sol, X)(sol) == getu(sol, model.X)(sol)[1] == getu(sol, :X)(sol)
             @test getu(sol, XY)(sol) == getu(sol, model.XY)(sol)[1] == getu(sol, :XY)(sol)
             @test getu(sol, [XY,Y])(sol) == getu(sol, [model.XY,model.Y])(sol) == getu(sol, [:XY,:Y])(sol)
-            @test_broken getu(sol, (XY,Y))(sol) == getu(sol, (model.XY,model.Y))(sol) == getu(sol, (:XY,:Y))(sol)[1] # https://github.com/SciML/SciMLBase.jl/issues/710
+            @test getu(sol, (XY,Y))(sol) == getu(sol, (model.XY,model.Y))(sol) == getu(sol, (:XY,:Y))(sol)
 
             # Get p values.
             @test sol.ps[kp] == sol.ps[model.kp] == sol.ps[:kp]
@@ -278,7 +283,7 @@ let
 end
 
 # Tests plotting.
-let 
+let
     for sol in deepcopy([osol, jsol, ssol])
         # Single variable.
         @test length(plot(sol; idxs = X).series_list) == 1
@@ -303,9 +308,110 @@ let
         @test length(plot(sol; idxs = (model.XY, model.Y)).series_list) == 1
         @test length(plot(sol; idxs = (:X, :Y)).series_list) == 1
         @test length(plot(sol; idxs = (:XY, :Y)).series_list) == 1
-    end     
+    end
 end
 
+### Conservation Law Tests ###
+
+# Tests `remake` for system with conservation law eliminated.
+# Tests for ODE and SDE problems. Checks that the problem, integrator, and solutions all
+# have the correct values.
+# Also checks for species/parameters with various default value dependencies.
+@test_broken let
+    return false # Fails due to https://github.com/SciML/ModelingToolkit.jl/issues/4187. Might need to remove tests for problems generally.
+    # Defines the model.
+    @parameters k1 k2 V0
+    @species X1(t) X2(t) Y1(t) Y2(t) V(t) = V0 W(t)
+    @parameters v = V w = W [guess = [1.0, 1.0]]
+    rxs = [
+        Reaction(k1, [X1], [X2]),
+        Reaction(k2, [X2], [X1]),
+        Reaction(k1, [Y1], [Y2]),
+        Reaction(k2, [Y2], [Y1]),
+        Reaction(1.0, [], [V]),
+        Reaction(1.0, [], [W]),
+        Reaction(1.0, [V], []),
+        Reaction(1.0, [W], []),
+    ]
+    @named rs = ReactionSystem(rxs, t, [X1, X2, Y1, Y2, V, W], [k1, k2, V0, v, w])
+    rs = complete(rs)
+
+    # Checks for both ODE and SDE problems.
+    for (XProblem, solver) in zip([ODEProblem, SDEProblem], [Tsit5(), ImplicitEM()])
+        # Create the problem which we wish to check.
+        u0 = [X1 => 1.0, X2 => 2.0, Y1 => 3.0, Y2 => 4.0, W => 6.0]
+        ps = [k1 => 0.1, k2 => 0.2, V0 => 3.0]
+        prob1 = XProblem(rs, u0, 0.001, ps; remove_conserved = true)
+        Γ = prob1.f.sys.Γ
+
+        # Creates various `remake` version of the problem.
+        prob2 = remake(prob1, u0 = [X1 => 10.0])
+        prob3 = remake(prob2, u0 = [X2 => 20.0])
+        prob4 = remake(prob1, u0 = [X2 => 20.0, Y1 => 30.0])
+        prob5 = remake(prob1, u0 = [X1 => 10.0, X2 => 20.0])
+        prob6 = remake(prob1, u0 = [Y2 => 40.0], p = [k1 => 0.4])
+        prob7 = remake(prob1, u0 = [X1 => 10.0, X2 => 20.0], p = [V0 => 50.0])
+        prob8 = remake(prob1, u0 = [W => 60.0])
+        prob9 = remake(prob2; u0 = [X2 => nothing, Y2 => nothing],
+                       p = [Γ => [10.0, 20.0]])
+        prob10 = remake(prob1; u0 = [Y1 => 20.0, Y2 => nothing, X2 => nothing],
+                        p = [Γ => [20.0, 30.0], k1 => 0.4])
+        prob11 = remake(prob10, u0 = [X1 => 10.0], p = [k2 => 0.5])
+
+        # Creates a testing function.
+        function test_vals(prob, us_correct::Dict, ps_correct::Dict)
+            integ = init(prob, solver)
+            sol = solve(prob, solver)
+            @test SciMLBase.successful_retcode(sol)
+            for u in keys(us_correct)
+                @test prob[u] == us_correct[u]
+                @test integ[u] == us_correct[u]
+                @test sol[u][1] == us_correct[u]
+            end
+            for p in keys(ps_correct)
+                @test prob.ps[p] == ps_correct[p]
+                @test integ.ps[p] == ps_correct[p]
+                @test sol.ps[p] == ps_correct[p]
+            end
+        end
+
+        # Checks that all problem values are correct.
+        Γ = prob1.f.sys.Γ
+        test_vals(prob1,
+            Dict(X1 => 1.0, X2 => 2.0, Y1 => 3.0, Y2 => 4.0, V => 3.0, W => 6.0),
+            Dict(k1 => 0.1, k2 => 0.2, V0 => 3.0, v => 3.0, w => 6.0, Γ[1] => 3.0, Γ[2] => 7.0))
+        test_vals(prob2,
+            Dict(X1 => 10.0, X2 => 2.0, Y1 => 3.0, Y2 => 4.0, V => 3.0, W => 6.0),
+            Dict(k1 => 0.1, k2 => 0.2, V0 => 3.0, v => 3.0, w => 6.0, Γ[1] => 12.0, Γ[2] => 7.0))
+        test_vals(prob3,
+            Dict(X1 => 10.0, X2 => 20.0, Y1 => 3.0, Y2 => 4.0, V => 3.0, W => 6.0),
+            Dict(k1 => 0.1, k2 => 0.2, V0 => 3.0, v => 3.0, w => 6.0, Γ[1] => 30.0, Γ[2] => 7.0))
+        test_vals(prob4,
+            Dict(X1 => 1.0, X2 => 20.0, Y1 => 30.0, Y2 => 4.0, V => 3.0, W => 6.0),
+            Dict(k1 => 0.1, k2 => 0.2, V0 => 3.0, v => 3.0, w => 6.0, Γ[1] => 21.0, Γ[2] => 34.0))
+        test_vals(prob5,
+            Dict(X1 => 10.0, X2 => 20.0, Y1 => 3.0, Y2 => 4.0, V => 3.0, W => 6.0),
+            Dict(k1 => 0.1, k2 => 0.2, V0 => 3.0, v => 3.0, w => 6.0, Γ[1] => 30.0, Γ[2] => 7.0))
+        test_vals(prob6,
+            Dict(X1 => 1.0, X2 => 2.0, Y1 => 3.0, Y2 => 40.0, V => 3.0, W => 6.0),
+            Dict(k1 => 0.4, k2 => 0.2, V0 => 3.0, v => 3.0, w => 6.0, Γ[1] => 3.0, Γ[2] => 43.0))
+        test_vals(prob7,
+            Dict(X1 => 10.0, X2 => 20.0, Y1 => 3.0, Y2 => 4.0, V => 50.0, W => 6.0),
+            Dict(k1 => 0.1, k2 => 0.2, V0 => 50.0, v => 50.0, w => 6.0, Γ[1] => 30.0, Γ[2] => 7.0))
+        test_vals(prob8,
+            Dict(X1 => 1.0, X2 => 2.0, Y1 => 3.0, Y2 => 4.0, V => 3.0, W => 60.0),
+            Dict(k1 => 0.1, k2 => 0.2, V0 => 3.0, v => 3.0, w => 60.0, Γ[1] => 3.0, Γ[2] => 7.0))
+        test_vals(prob9,
+            Dict(X1 => 10.0, X2 => 0.0, Y1 => 3.0, Y2 => 17.0, V => 3.0, W => 6.0),
+            Dict(k1 => 0.1, k2 => 0.2, V0 => 3.0, v => 3.0, w => 6.0, Γ[1] => 10.0, Γ[2] => 20.0))
+        test_vals(prob10,
+            Dict(X1 => 1.0, X2 => 19.0, Y1 => 20.0, Y2 => 10.0, V => 3.0, W => 6.0),
+            Dict(k1 => 0.4, k2 => 0.2, V0 => 3.0, v => 3.0, w => 6.0, Γ[1] => 20.0, Γ[2] => 30.0))
+        test_vals(prob11,
+            Dict(X1 => 10.0, X2 => 10.0, Y1 => 20.0, Y2 => 10.0, V => 3.0, W => 6.0),
+            Dict(k1 => 0.4, k2 => 0.5, V0 => 3.0, v => 3.0, w => 6.0, Γ[1] => 20.0, Γ[2] => 30.0))
+    end
+end
 
 ### Tests For Hierarchical System ###
 
@@ -314,6 +420,8 @@ end
 ### Mass Action Jump Rate Updating Correctness ###
 
 # Checks that the rates of mass action jumps are correctly updated after parameter values are changed.
+# The rates live in the jump aggregator, filled from the current parameters at `init` and at
+# `reset_aggregated_jumps!`.
 let
     # Creates the model.
     rn = @reaction_network begin
@@ -321,66 +429,72 @@ let
     end
     @unpack p1, p2 = rn
 
-    # Creates a JumpProblem and integrator. Checks that the initial mass action rate is correct.
+    # Creates a JumpProblem. Checks that the initial mass action rate is correct.
     u0 = [:A => 1, :B => 2, :C => 3]
     ps = [:p1 => 3.0, :p2 => 2.0]
-    dprob = DiscreteProblem(rn, u0, (0.0, 1.0), ps)
-    jprob = JumpProblem(rn, dprob, Direct())
-    jint = init(jprob, SSAStepper())
-    @test jprob.massaction_jump.scaled_rates[1] == 6.0
+    jprob = JumpProblem(rn, u0, (0.0, 1.0), ps)
+    function init_rate(prob)
+        init(prob, SSAStepper())
+        return prob.discrete_jump_aggregation.maj_rates[1]
+    end
+    @test init_rate(jprob) == 6.0
 
-    # Checks that the mass action rate is correctly updated after normal indexing.
+    # Checks that the mass action rate follows parameters updated through normal indexing.
     jprob.ps[p1] = 4.0
-    @test jprob.massaction_jump.scaled_rates[1] == 8.0
+    @test init_rate(jprob) == 8.0
     jprob.ps[rn.p1] = 5.0
-    @test jprob.massaction_jump.scaled_rates[1] == 10.0
+    @test init_rate(jprob) == 10.0
     jprob.ps[:p1] = 6.0
-    @test jprob.massaction_jump.scaled_rates[1] == 12.0
+    @test init_rate(jprob) == 12.0
     setp(jprob, p1)(jprob, 7.0)
-    @test jprob.massaction_jump.scaled_rates[1] == 14.0
+    @test init_rate(jprob) == 14.0
     setp(jprob, rn.p1)(jprob, 8.0)
-    @test jprob.massaction_jump.scaled_rates[1] == 16.0
+    @test init_rate(jprob) == 16.0
     setp(jprob, :p1)(jprob, 3.0)
-    @test jprob.massaction_jump.scaled_rates[1] == 6.0
+    @test init_rate(jprob) == 6.0
 
     # Check that the mass action rate is correctly updated when `remake` is used.
     # Checks both when partial and full parameter vectors are provided to `remake`.
-    @test remake(jprob; p = [p1 => 4.0]).massaction_jump.scaled_rates[1] == 8.0
-    @test remake(jprob; p = [rn.p1 => 5.0]).massaction_jump.scaled_rates[1] == 10.0
-    @test remake(jprob; p = [:p1 => 6.0]).massaction_jump.scaled_rates[1] == 12.0
-    @test remake(jprob; p = [p1 => 4.0, p2 => 3.0]).massaction_jump.scaled_rates[1] == 12.0
-    @test remake(jprob; p = [rn.p1 => 5.0, rn.p2 => 4.0]).massaction_jump.scaled_rates[1] == 20.0
-    @test remake(jprob; p = [:p1 => 6.0, :p2 => 5.0]).massaction_jump.scaled_rates[1] == 30.0
+    @test init_rate(remake(jprob; p = [p1 => 4.0])) == 8.0
+    @test init_rate(remake(jprob; p = [rn.p1 => 5.0])) == 10.0
+    @test init_rate(remake(jprob; p = [:p1 => 6.0])) == 12.0
+    @test init_rate(remake(jprob; p = [p1 => 4.0, p2 => 3.0])) == 12.0
+    @test init_rate(remake(jprob; p = [rn.p1 => 5.0, rn.p2 => 4.0])) == 20.0
+    @test init_rate(remake(jprob; p = [:p1 => 6.0, :p2 => 5.0])) == 30.0
 
-    # Checks that updating an integrators parameter values does not affect mass action rate until after
-    # `reset_aggregated_jumps!` have been applied as well (wt which point the correct rate is achieved).
+    # Checks that updating an integrator's parameter values does not affect the mass action rate
+    # until `reset_aggregated_jumps!` has been applied (at which point the correct rate is
+    # achieved). The integrator is created last: problems made by `remake` share the original's
+    # jump state, so only one integrator may use it at a time.
+    jint = init(jprob, SSAStepper())
+    @test jint.cb.condition.maj_rates[1] == 6.0
     jint.ps[p1] = 4.0
-    @test jint.cb.condition.ma_jumps.scaled_rates[1] == 30.0
+    @test jint.cb.condition.maj_rates[1] == 6.0
     reset_aggregated_jumps!(jint)
-    @test jint.cb.condition.ma_jumps.scaled_rates[1] == 8.0
-    
+    @test jint.cb.condition.maj_rates[1] == 8.0
+
     jint.ps[rn.p1] = 5.0
-    @test jint.cb.condition.ma_jumps.scaled_rates[1] == 8.0
+    @test jint.cb.condition.maj_rates[1] == 8.0
     reset_aggregated_jumps!(jint)
-    @test jint.cb.condition.ma_jumps.scaled_rates[1] == 10.0
-    
+    @test jint.cb.condition.maj_rates[1] == 10.0
+
     jint.ps[:p1] = 6.0
-    @test jint.cb.condition.ma_jumps.scaled_rates[1] == 10.0
+    @test jint.cb.condition.maj_rates[1] == 10.0
     reset_aggregated_jumps!(jint)
-    @test jint.cb.condition.ma_jumps.scaled_rates[1] == 12.0
-    
+    @test jint.cb.condition.maj_rates[1] == 12.0
+
     setp(jint, p1)(jint, 7.0)
-    @test jint.cb.condition.ma_jumps.scaled_rates[1] == 12.0
+    @test jint.cb.condition.maj_rates[1] == 12.0
     reset_aggregated_jumps!(jint)
-    @test jint.cb.condition.ma_jumps.scaled_rates[1] == 14.0
-    
+    @test jint.cb.condition.maj_rates[1] == 14.0
+
     setp(jint, rn.p1)(jint, 8.0)
-    @test jint.cb.condition.ma_jumps.scaled_rates[1] == 14.0
+    @test jint.cb.condition.maj_rates[1] == 14.0
     reset_aggregated_jumps!(jint)
-    @test jint.cb.condition.ma_jumps.scaled_rates[1] == 16.0
-    
+    @test jint.cb.condition.maj_rates[1] == 16.0
+
     setp(jint, :p1)(jint, 3.0)
-    @test jint.cb.condition.ma_jumps.scaled_rates[1] == 16.0
+    @test jint.cb.condition.maj_rates[1] == 16.0
     reset_aggregated_jumps!(jint)
-    @test jint.cb.condition.ma_jumps.scaled_rates[1] == 6.0
+    @test jint.cb.condition.maj_rates[1] == 6.0
 end
